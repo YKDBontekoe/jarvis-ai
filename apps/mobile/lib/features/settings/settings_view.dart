@@ -38,7 +38,7 @@ const List<(String, List<SettingsDestination>)> settingsGroups = [
       ),
       (
         title: 'Voice',
-        subtitle: 'The voice Jarvis speaks with, and hands-free listening',
+        subtitle: 'Voice engine, speaker voice and response times',
         icon: PhosphorIconsRegular.microphone,
         destination: 'voice-settings',
       ),
@@ -201,7 +201,7 @@ const List<(String, List<SettingsDestination>)> settingsGroups = [
     [
       (
         title: 'Models',
-        subtitle: 'Which AI models Jarvis runs on',
+        subtitle: 'Providers and the model for each purpose',
         icon: PhosphorIconsRegular.cpu,
         destination: 'models',
       ),
@@ -313,7 +313,20 @@ const settingAliases = <String, List<String>>{
   'files': ['documents', 'documenten', 'uploads', 'bestanden'],
   'graph': ['people', 'places', 'mensen', 'kennis'],
   'usage': ['cost', 'kosten', 'tokens', 'spend', 'gebruik'],
-  'models': ['ai', 'model', 'openrouter', 'codex', 'gpt'],
+  'models': [
+    'ai',
+    'model',
+    'openrouter',
+    'codex',
+    'gpt',
+    'vercel',
+    'gateway',
+    'elevenlabs',
+    'provider',
+    'speech',
+    'transcription',
+    'embeddings',
+  ],
   'coding': ['code', 'github', 'programming'],
   'agents': ['a2a', 'assistants', 'assistenten'],
 };

@@ -24,7 +24,7 @@ public static class ModelCompatibility
     public static string? Check(string slot, CatalogModel model)
     {
         if (!model.Serves(slot))
-            return $"{model.Name} is not a {Describe(slot)} model.";
+            return $"{model.Name} is not {Article(Describe(slot))} {Describe(slot)} model.";
         if (slot is ModelSlots.Primary or ModelSlots.Voice && model.Provider != ModelProviderIds.Codex &&
             !model.Capabilities.Tools)
             return $"{model.Name} cannot call tools, which Jarvis needs for this model.";
@@ -32,6 +32,8 @@ public static class ModelCompatibility
             return model.Unavailable ?? $"{model.Name} is not available right now.";
         return null;
     }
+
+    private static string Article(string word) => "aeiou".Contains(char.ToLowerInvariant(word[0])) ? "an" : "a";
 
     public static string Describe(string slot) => slot switch
     {

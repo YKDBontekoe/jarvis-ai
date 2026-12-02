@@ -50,6 +50,7 @@ Fixtures under `tests/e2e/`:
 | `local_fixture_flow.mjs` | Streaming, tools, approvals, memory, reminders, Temporal task |
 | `channels_flow.mjs` | WhatsApp Cloud/Signal photos, files and text with `fake_channels.mjs` (QR linking is covered by unit and widget tests) |
 | `platform_flow.mjs` | A2A, devices, voice options; `JARVIS_PLATFORM_CHAT=1` for `RenderUi` |
+| `model_providers_flow.mjs` | Per-purpose models with `fake_ai_gateway.mjs`: provider keys and health, purpose-filtered catalogs, refused incompatible models, slot tests, speech preview, read-aloud, dictation, voice engine readiness and metrics. Start the fake (`node tests/e2e/fake_ai_gateway.mjs`) and run the stack with `AiGateway__BaseUrl=http://localhost:5198` |
 | `image_input_flow.mjs` | Photos, follow-ups and image sources reach the model as images (fake Codex counts the image inputs) |
 | `document_upload_flow.mjs` | Word, PowerPoint, TSV, YAML and calendar uploads are indexed and found by search (fixtures in `fixtures/docs`); a file whose bytes do not match its type is refused; an unreadable one fails at once |
 | `real_vision_flow.mjs` | Vision on **real** Codex with the images in `fixtures/vision`: receipt totals, follow-up without the photo, comparing photos, instructions inside an image are not obeyed, a text-free photo is searchable, whiteboard to reminders |
@@ -134,3 +135,8 @@ judges it not feasible, since the runner has no network there) and accepts it. I
 ## Agent guidance
 
 When fixing bugs, prefer adding or extending **unit tests** in the project that owns the logic. Use e2e scripts when the failure spans HTTP + SignalR + Temporal.
+
+## Real providers and voice latency
+
+- `RealProviderTests` (unit project, category `RealProvider`) call the real Vercel AI Gateway when `JARVIS_TEST_AI_GATEWAY_KEY` is set: live catalogs for every purpose, chat streaming, and a TTS-then-STT round trip. The WebSocket speech, transcription and realtime tests also need `JARVIS_TEST_WEBSOCKETS=1`. Latencies go to the test output.
+- `tests/bench/Jarvis.VoiceBench` measures the streaming voice engine (perceived, speculative and regular response, interruption) against the targets; see [voice-engines.md](../backend/voice-engines.md#benchmark).

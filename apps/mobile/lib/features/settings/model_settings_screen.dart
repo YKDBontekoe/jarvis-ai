@@ -389,7 +389,6 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
 
   Widget _slotRow(ModelSettingsData data, ModelSlot slot, int index) {
     final assignment = data.assignments[slot];
-    final effective = data.effective(slot);
     final providerName = assignment == null
         ? null
         : data.provider(assignment.provider)?.name ?? assignment.provider;
@@ -405,7 +404,7 @@ class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
       },
     };
     final details = [
-      if (effective?.reasoningEffort case final effort?) '$effort reasoning',
+      if (assignment?.reasoningEffort case final effort?) '$effort reasoning',
       if (assignment?.voice case final voice?) 'Voice $voice',
       if ((data.fallbacks[slot] ?? const []).isNotEmpty)
         '${data.fallbacks[slot]!.length} fallback${data.fallbacks[slot]!.length == 1 ? '' : 's'}',

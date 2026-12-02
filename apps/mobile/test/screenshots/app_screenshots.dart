@@ -659,7 +659,7 @@ void main() {
       ) async {
         usePhone(tester);
         final routes = ScreenshotHttp({
-          'GET /api/v1/settings/models': _modelSettingsFixture(),
+          'GET /api/v1/settings/models': modelSettings(),
           'GET /api/v1/settings/models/embedding': {
             'source': 'local',
             'model': 'nomic-embed-text',
@@ -708,7 +708,7 @@ void main() {
     ) async {
       usePhone(tester);
       final routes = ScreenshotHttp({
-        'GET /api/v1/settings/models': _modelSettingsFixture(),
+        'GET /api/v1/settings/models': modelSettings(),
         'GET /api/v1/settings/models/codex': const <String, Object?>{},
         'GET /api/v1/settings/models/voices': [
           {
@@ -1101,81 +1101,4 @@ void main() {
       await capture(tester, '21-desktop-chats-about-$mode');
     });
   }
-}
-
-Map<String, Object?> _modelSettingsFixture() {
-  Map<String, Object?> provider(
-    String id,
-    String name,
-    List<String> slots, {
-    bool needsKey = true,
-    bool configured = false,
-    bool preferred = false,
-    String health = 'unknown',
-    double? latency,
-  }) => {
-    'id': id,
-    'name': name,
-    'needsKey': needsKey,
-    'keyConfigured': configured,
-    'preferred': preferred,
-    'slots': slots,
-    'health': {
-      'provider': id,
-      'status': health,
-      'latencyMs': latency,
-      'recentFailures': 0,
-    },
-  };
-  return {
-    'provider': 'vercel',
-    'chatModel': 'deepseek/deepseek-v4.1-flash',
-    'openRouterKeyConfigured': false,
-    'providers': ['codex', 'openrouter', 'vercel'],
-    'version': 2,
-    'assignments': {
-      'primary': {
-        'provider': 'vercel',
-        'model': 'deepseek/deepseek-v4.1-flash',
-        'reasoningEffort': 'low',
-      },
-      'stt': {'provider': 'vercel', 'model': 'elevenlabs/scribe-v2-realtime'},
-      'tts': {
-        'provider': 'vercel',
-        'model': 'elevenlabs/eleven-flash-v2.5',
-        'voice': 'hpp4J3VqNfWAUOO0d1Us',
-      },
-    },
-    'fallbacks': {
-      'primary': [
-        {'provider': 'codex', 'model': 'gpt-6.1-terra'},
-      ],
-    },
-    'providerStatuses': [
-      provider(
-        'vercel',
-        'Vercel AI Gateway',
-        ['primary', 'fast', 'voice', 'embedding', 'stt', 'tts', 'realtime'],
-        configured: true,
-        preferred: true,
-        health: 'healthy',
-        latency: 118,
-      ),
-      provider('openrouter', 'OpenRouter', [
-        'primary',
-        'fast',
-        'voice',
-        'embedding',
-        'stt',
-        'tts',
-      ]),
-      provider('elevenlabs', 'ElevenLabs', ['stt', 'tts']),
-      provider('codex', 'Codex (ChatGPT account)', [
-        'primary',
-        'fast',
-        'voice',
-        'realtime',
-      ], needsKey: false),
-    ],
-  };
 }
