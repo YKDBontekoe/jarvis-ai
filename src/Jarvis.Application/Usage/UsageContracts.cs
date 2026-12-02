@@ -5,6 +5,11 @@ public static class UsageProviders
     public const string Codex = "codex";
     public const string OpenRouter = "openrouter";
     public const string Server = "server";
+    public const string Vercel = "vercel";
+    public const string ElevenLabs = "elevenlabs";
+
+    /// <summary>Providers whose catalog publishes list prices, so Jarvis can estimate the cost of each call.</summary>
+    public static bool IsPriced(string provider) => provider is OpenRouter or Vercel;
 }
 
 public static class UsagePurposes
@@ -14,6 +19,9 @@ public static class UsagePurposes
     public const string Reasoning = "reasoning";
     public const string Vision = "vision";
     public const string Embedding = "embedding";
+    public const string Speech = "speech";
+    public const string Transcription = "transcription";
+    public const string Realtime = "realtime";
 }
 
 public static class UsageOutcomes
@@ -61,12 +69,18 @@ public static class UsagePeriods
     }
 }
 
-/// <summary>OpenRouter list price in USD per one million tokens.</summary>
+/// <summary>Catalog list price in USD per one million tokens.</summary>
 public sealed record TokenPrice(decimal? PromptPerMillion, decimal? CompletionPerMillion);
 
 public interface IModelPriceLookup
 {
     Task<TokenPrice?> GetOpenRouterPriceAsync(string modelId, CancellationToken cancellationToken);
+
+    /// <summary>The list price of a model from any priced provider's catalog.</summary>
+    Task<TokenPrice?> GetPriceAsync(string provider, string modelId, CancellationToken cancellationToken) =>
+        provider == UsageProviders.OpenRouter
+            ? GetOpenRouterPriceAsync(modelId, cancellationToken)
+            : Task.FromResult<TokenPrice?>(null);
 }
 
 public sealed record ModelUsageDraft(

@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Models and voice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, precise product UI — Jarvis' own playbook, nothing invented.
+   IDEA: the three phone screens the change adds, side by side like a review board.
+   PICTURE: real-size phones; the screens themselves are the picture.
+   COLOUR and TYPE: JarvisColors tokens (canvas, surface, ink, accent) in light and dark; Geist.
+   LAYOUT: short title and decision list, then three phones that wrap on narrow widths. */
+:root{color-scheme:light dark;
+--canvas:light-dark(#f7f7fa,#0f0f14);--surface:light-dark(#fff,#18181f);--muted-bg:light-dark(#efeff4,#202029);
+--outline:light-dark(#e6e6ec,#26262f);--strong:light-dark(#d3d3de,#363642);--ink:light-dark(#16161d,#f2f2f7);
+--soft:light-dark(#5a5b68,#a9aab8);--muted:light-dark(#656675,#8f90a0);--on-ink:light-dark(#fff,#0f0f14);
+--accent:light-dark(#5b4ef0,#8f86ff);--accent-deep:light-dark(#4338ca,#c4c0ff);--accent-soft:light-dark(#eeedfe,#221f45);
+--warn:light-dark(#b45309,#fbbf24);--warn-soft:light-dark(#fcf3e6,#3a2a12);--board:light-dark(#e9e9f0,#0a0a0e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--board);color:var(--ink);font:15px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-1px;margin:0 0 10px;text-wrap:balance}
+.lead{max-width:68ch;color:var(--soft);margin:0 0 18px}
+.decisions{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.decisions li{background:var(--surface);border-radius:999px;padding:6px 12px;font-size:13.5px}
+.phones{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+figure{margin:0;flex:1 1 300px;max-width:380px}
+figcaption{font-size:13px;color:var(--muted);margin:10px 4px 0}
+.phone{background:var(--canvas);border-radius:38px;padding:14px 14px 22px;box-shadow:0 30px 60px -30px #0006;border:8px solid light-dark(#16161d,#26262f);min-height:700px}
+.bar{display:flex;align-items:center;gap:10px;padding:8px 4px 12px}
+.bar b{font-size:19px;letter-spacing:-.3px}.back{width:32px;height:32px;border-radius:50%;background:var(--muted-bg);display:grid;place-items:center;font-size:14px}
+.caps{font-size:11px;letter-spacing:.08em;font-weight:600;color:var(--muted);text-transform:uppercase;margin:16px 4px 8px}
+.card{background:var(--surface);border-radius:20px;padding:12px 14px;margin-bottom:9px;box-shadow:0 1px 2px #0000000d}
+.row{display:flex;gap:12px;align-items:flex-start}
+.badge{flex:none;width:36px;height:36px;border-radius:12px;background:var(--accent-soft);color:var(--accent-deep);display:grid;place-items:center;font-weight:700;font-size:13px}
+.t{font-weight:600}.d{font-size:13px;color:var(--soft)}.cap{font-size:10.5px;letter-spacing:.07em;font-weight:600;color:var(--muted);text-transform:uppercase}
+.pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.pill{border-radius:999px;padding:5px 11px;font-size:12.5px;background:var(--muted-bg)}.pill.ink{background:var(--ink);color:var(--on-ink)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:5px;vertical-align:1px}
+.dot.off{background:var(--strong)}.dot.warn{background:var(--warn)}
+.chev{margin-left:auto;color:var(--muted)}
+.sheet{background:var(--surface);border-radius:26px 26px 0 0;margin:0 -14px -22px;padding:14px;min-height:640px}
+.grab{width:38px;height:4px;border-radius:4px;background:var(--strong);margin:0 auto 12px}
+.search{background:var(--muted-bg);border-radius:14px;padding:10px 12px;color:var(--muted);font-size:14px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.chip{border:1px solid var(--outline);border-radius:999px;padding:4px 10px;font-size:12.5px}.chip.on{background:var(--accent-soft);color:var(--accent-deep);border-color:transparent}
+.m{display:flex;gap:10px;padding:10px 4px;border-bottom:1px solid var(--outline);align-items:flex-start}
+.m.sel{background:var(--accent-soft);border-radius:14px;border-bottom-color:transparent;padding-inline:10px}
+.m .price{margin-left:auto;text-align:right;font-size:12.5px;color:var(--soft);white-space:nowrap}
+.tag{font-size:10.5px;border-radius:6px;padding:1px 6px;background:var(--muted-bg);margin-right:4px}
+.m.na{opacity:.55}
+.engine{border:1.5px solid var(--outline);border-radius:18px;padding:11px 12px;margin-bottom:8px;background:var(--surface)}
+.engine.on{border-color:var(--accent);background:var(--accent-soft)}
+.meter{display:grid;grid-template-columns:7.5em 1fr 3.2em;gap:8px;align-items:center;font-size:12.5px;margin:7px 0}
+.track{height:8px;border-radius:8px;background:var(--muted-bg);position:relative}
+.fill{position:absolute;inset:0 auto 0 0;border-radius:8px;background:var(--accent)}
+.goal{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--muted);margin-top:6px}
+.switch{margin-left:auto;width:38px;height:22px;border-radius:22px;background:var(--accent);position:relative;flex:none}
+.switch::after{content:"";position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff}
+</style>
+</head>
+<body>
+<section class="band">
+  <h1>Models and voice: one provider per purpose</h1>
+  <p class="lead">Settings → Models lists the providers you have connected and the model chosen for each purpose. Each picker only shows models that fit its purpose. Settings → Voice picks the engine, the speaker voice and shows the latency Jarvis measured.</p>
+  <ul class="decisions">
+    <li>Providers as rows with health and key actions</li><li>One row per purpose, tap to change</li>
+    <li>Picker filtered by purpose, with capability chips and unit prices</li><li>Engine choice with what is missing</li><li>p50 against the target, not provider claims</li>
+  </ul>
+</section>
+<section class="band phones" style="padding-top:0">
+  <figure><div class="phone">
+    <div class="bar"><span class="back">‹</span><b>Models</b></div>
+    <div class="caps">Providers</div>
+    <div class="card"><div class="row"><span class="badge">▲</span><div><div class="cap">Recommended · connected</div><div class="t">Vercel AI Gateway</div><div class="d"><span class="dot"></span>Healthy · 118 ms</div>
+      <div class="pills"><span class="pill">Check</span><span class="pill">Replace key</span></div></div></div></div>
+    <div class="card"><div class="row"><span class="badge">OR</span><div><div class="cap">Not connected</div><div class="t">OpenRouter</div><div class="d"><span class="dot off"></span>Add a key to use its models</div>
+      <div class="pills"><span class="pill ink">Add key</span></div></div></div></div>
+    <div class="card"><div class="row"><span class="badge">C</span><div><div class="cap">ChatGPT account</div><div class="t">Codex</div><div class="d"><span class="dot"></span>Signed in · CLI 0.167.0</div></div></div></div>
+    <div class="caps">What each model does</div>
+    <div class="card"><div class="row"><span class="badge">✦</span><div><div class="cap">Chat · Vercel</div><div class="t">DeepSeek V4.1 Flash</div><div class="d">Tools · $0.10 / $0.40 per 1M tokens</div></div><span class="chev">›</span></div></div>
+    <div class="card"><div class="row"><span class="badge">◔</span><div><div class="cap">Speech to text · Vercel</div><div class="t">Scribe v2 Realtime</div><div class="d">Streaming</div></div><span class="chev">›</span></div></div>
+    <div class="card"><div class="row"><span class="badge">♪</span><div><div class="cap">Text to speech · Vercel</div><div class="t">Eleven Flash v2.5</div><div class="d">Voice Bella · $40 per 1M characters</div></div><span class="chev">›</span></div></div>
+    <div class="card"><div class="row"><span class="badge">◎</span><div><div class="cap">Embeddings</div><div class="t">Server default</div><div class="d">128 of 130 memories indexed</div></div><span class="chev">›</span></div></div>
+  </div><figcaption>Models: providers first, then one row per purpose. Fast, voice and realtime rows follow below the fold.</figcaption></figure>
+
+  <figure><div class="phone">
+    <div class="bar"><span class="back">‹</span><b>Text to speech</b></div>
+    <div class="sheet"><div class="grab"></div>
+      <div class="search">Search speech models</div>
+      <div class="chips"><span class="chip on">Streaming</span><span class="chip">Free</span><span class="chip">Sort: price ▾</span></div>
+      <div class="d" style="margin:0 4px 6px">22 speech models from Vercel AI Gateway</div>
+      <div class="m sel"><div><div class="t">Eleven Flash v2.5 ✓</div><div class="d">elevenlabs/eleven-flash-v2.5</div><div><span class="tag">Streaming</span></div></div><div class="price">$40<br>per 1M chars</div></div>
+      <div class="m"><div><div class="t">Eleven v4 Turbo</div><div class="d">elevenlabs/eleven-v4-turbo</div><div><span class="tag">Streaming</span></div></div><div class="price">$40<br>per 1M chars</div></div>
+      <div class="m"><div><div class="t">MAI Voice 2.1 Flash</div><div class="d">microsoft/mai-voice-2.1-flash</div></div><div class="price">$15<br>per 1M chars</div></div>
+      <div class="m"><div><div class="t">TTS-1</div><div class="d">openai/tts-1</div></div><div class="price">$15<br>per 1M chars</div></div>
+      <div class="caps">Voice</div>
+      <div class="card" style="box-shadow:none;background:var(--muted-bg)"><div class="row"><div><div class="t">Bella</div><div class="d">Warm, professional</div></div><span class="pill ink" style="margin-left:auto">▶ Preview</span></div></div>
+      <div class="caps">If it fails</div>
+      <div class="d" style="margin:0 4px">Then try <b>OpenAI TTS-1</b> · <u>Add fallback</u></div>
+      <div class="pills" style="margin-top:14px"><span class="pill">Test</span><span class="pill ink">Use Eleven Flash v2.5</span></div>
+    </div>
+  </div><figcaption>One sheet per purpose: only models of that kind, unit prices that fit it, the voice with a spoken preview, and fallbacks.</figcaption></figure>
+
+  <figure><div class="phone">
+    <div class="bar"><span class="back">‹</span><b>Voice</b></div>
+    <div class="caps">Engine</div>
+    <div class="engine on"><div class="t">Streaming pipeline ✓</div><div class="d">Scribe v2 Realtime → DeepSeek Flash → Eleven Flash v2.5. Answers start before you finish.</div></div>
+    <div class="engine"><div class="t">Native realtime</div><div class="d"><span class="dot warn"></span>Choose a realtime model in Models first.</div></div>
+    <div class="engine"><div class="t">Codex realtime</div><div class="d">Speech-to-speech on the host’s ChatGPT account.</div></div>
+    <div class="card"><div class="row"><div><div class="t">Answer early</div><div class="d">Start replying in the pause, discard if you go on</div></div><span class="switch"></span></div></div>
+    <div class="card"><div class="row"><div><div class="t">Short acknowledgments</div><div class="d">“Mm-hm” during long thoughts</div></div><span class="switch"></span></div></div>
+    <div class="caps">Measured · last 40 turns</div>
+    <div class="card">
+      <div class="meter"><span>Heard you</span><span class="track"><span class="fill" style="width:44%"></span><span class="goal" style="left:50%"></span></span><span class="num">131</span></div>
+      <div class="meter"><span>Early answer</span><span class="track"><span class="fill" style="width:62%"></span><span class="goal" style="left:50%"></span></span><span class="num">372</span></div>
+      <div class="meter"><span>Answer</span><span class="track"><span class="fill" style="width:41%"></span><span class="goal" style="left:50%"></span></span><span class="num">655</span></div>
+      <div class="meter"><span>Interrupt</span><span class="track"><span class="fill" style="width:26%"></span><span class="goal" style="left:50%"></span></span><span class="num">41</span></div>
+      <div class="note">Median ms; the line marks each target (150, 300, 800, 80).</div>
+    </div>
+  </div><figcaption>Voice: the engine with what is missing, the two pipeline switches, and measured latency.</figcaption></figure>
+</section>
+</body>
+</html>

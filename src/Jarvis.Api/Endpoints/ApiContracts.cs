@@ -6,10 +6,14 @@ namespace Jarvis.Api.Endpoints;
 public sealed record CreateConversationRequest(string? Title, Guid? ProfileId = null, Guid? ProjectId = null);
 public sealed record VoiceSessionRequest(Guid ConversationId);
 public sealed record VoiceSessionDto(string ServerUrl, string Room, string Identity, string Token,
-    DateTimeOffset ExpiresAt, bool HandsFree, bool Captions, string? Voice);
+    DateTimeOffset ExpiresAt, bool HandsFree, bool Captions, string? Voice, string Engine = "codex-realtime");
 public sealed record CodexVoiceDto(string Id, string Name, bool IsDefault);
 public sealed record VoiceSettingsDto(bool HandsFree, bool Captions, string? Voice, string? DefaultVoice,
-    IReadOnlyList<CodexVoiceDto> Voices, string? CatalogError);
+    IReadOnlyList<CodexVoiceDto> Voices, string? CatalogError, string Engine = "codex-realtime",
+    IReadOnlyList<VoiceEngineOptionDto>? Engines = null, bool Backchannels = true, bool Speculation = true);
+/// <summary>A selectable voice engine; <see cref="Reason"/> says what is missing when it is not ready.</summary>
+public sealed record VoiceEngineOptionDto(string Id, string Name, string Description, bool Ready, string? Reason,
+    string? Model, string? Voice);
 public sealed record VoiceWorkerTranscriptRequest(Guid OwnerId, string? Transcript);
 public sealed record VoiceCaptionRequest(Guid OwnerId, string? Role, string? Text, bool Final);
 public sealed record VoiceUtteranceRequest(Guid OwnerId, string? Role, string? Text);

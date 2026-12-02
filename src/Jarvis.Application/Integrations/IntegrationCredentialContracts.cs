@@ -8,6 +8,17 @@ public static class IntegrationCredentialProviders
     public const string ReservedPrefix = "jarvis-";
     public const string UserMcpPrefix = "jarvis-mcp-";
     public const string OpenRouter = "jarvis-model-openrouter";
+    public const string VercelAiGateway = "jarvis-model-vercel";
+    public const string ElevenLabs = "jarvis-model-elevenlabs";
+
+    /// <summary>The credential-store provider that holds a model provider's API key, or null for keyless ones.</summary>
+    public static string? ForModelProvider(string provider) => provider switch
+    {
+        Jarvis.Application.Models.ModelProviderIds.OpenRouter => OpenRouter,
+        Jarvis.Application.Models.ModelProviderIds.Vercel => VercelAiGateway,
+        Jarvis.Application.Models.ModelProviderIds.ElevenLabs => ElevenLabs,
+        _ => null
+    };
     public const string ChannelPrefix = "jarvis-channel-";
     public const string RemoteAgentPrefix = "jarvis-agent-";
     public const string UserMcpConfigSecret = "server_config";

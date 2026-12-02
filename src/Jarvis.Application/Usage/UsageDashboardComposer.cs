@@ -88,7 +88,8 @@ public static class UsageDashboardComposer
         "Estimated from OpenRouter's published prices when each call was made. Cached input is included at the prompt price.";
 
     private const string OtherNote =
-        "Server-side embeddings and other endpoints that do not publish a per-token price.";
+        "Vercel AI Gateway, ElevenLabs, server-side embeddings and other endpoints. Gateway calls are estimated from its " +
+        "published prices; speech is priced per character and transcription per minute of audio.";
 
     private static ProviderUsage Summarize(string? provider, IReadOnlyList<UsageModelAggregate> rows,
         IReadOnlyList<ProviderLifetime> lifetime, string note)
@@ -106,9 +107,11 @@ public static class UsageDashboardComposer
         var lifeCalls = life.Sum(item => item.Calls);
         var lifeUnpriced = life.Sum(item => item.UnpricedCalls);
         var lifeCost = life.Sum(item => item.CostUsd);
-        var pricedProvider = provider == UsageProviders.OpenRouter;
+        var pricedProvider = provider is null
+            ? mine.Any(row => UsageProviders.IsPriced(row.Provider))
+            : UsageProviders.IsPriced(provider);
         var costNote = note;
-        if (provider == UsageProviders.OpenRouter && unpriced > 0)
+        if (pricedProvider && unpriced > 0)
             costNote += unpriced == 1
                 ? " 1 call could not be priced."
                 : $" {unpriced} calls could not be priced.";
@@ -137,7 +140,7 @@ public static class UsageDashboardComposer
 
     private static decimal? PricedCost(string provider, int calls, int unpriced, decimal cost)
     {
-        if (provider != UsageProviders.OpenRouter) return null;
+        if (!UsageProviders.IsPriced(provider)) return null;
         var priced = calls - unpriced;
         return priced <= 0 ? null : decimal.Round(cost, 8, MidpointRounding.AwayFromZero);
     }
@@ -169,6 +172,7 @@ public static class UsageDashboardComposer
                 current.OpenRouter += point.TotalTokens;
                 current.Cost += point.CostUsd;
             }
+            else if (UsageProviders.IsPriced(point.Provider)) current.Cost += point.CostUsd;
             buckets[day] = current;
         }
 

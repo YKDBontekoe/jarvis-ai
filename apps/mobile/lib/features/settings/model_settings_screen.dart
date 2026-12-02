@@ -5,15 +5,15 @@ import 'package:flutter/material.dart';
 
 import '../../json_maps.dart';
 import '../../theme.dart';
+import '../../ui/feature_kit.dart';
 import '../../ui/jarvis_ui.dart';
 import '../../ui/phosphor_icons.dart';
 import 'codex_sign_in_card.dart';
+import 'models/model_catalog.dart';
+import 'models/model_slot_sheet.dart';
 
-part 'openrouter_model_picker.dart';
-part 'codex_model_picker.dart';
-part 'model_settings_cards.dart';
-
-/// Chooses between the host's ChatGPT (Codex) session and the owner's own OpenRouter key.
+/// Model providers (keys and health) and the model chosen for each purpose: chat, fast tasks, voice, speech to
+/// text, text to speech, realtime speech and embeddings.
 class ModelSettingsScreen extends StatefulWidget {
   const ModelSettingsScreen({required this.http, super.key});
 
@@ -23,483 +23,519 @@ class ModelSettingsScreen extends StatefulWidget {
   State<ModelSettingsScreen> createState() => _ModelSettingsScreenState();
 }
 
-/// Holds model-settings fields so the cards mixin can share state.
-abstract class _ModelSettingsController extends State<ModelSettingsScreen> {
-  final _key = TextEditingController();
-  final _chat = TextEditingController();
-  final _fast = TextEditingController();
-  final _embedding = TextEditingController();
-  String _reasoningEffort = '';
-  List<String> _openRouterReasoningEfforts = const [];
-  String _provider = 'codex';
-  bool _keyConfigured = false;
-  bool _loading = true;
-  bool _saving = false;
-  bool _testing = false;
-  bool _codexLoading = true;
-  String? _installedVersion;
-  String? _pinnedVersion;
-  bool _matchesPinned = false;
+class _ModelSettingsScreenState extends State<ModelSettingsScreen> {
+  late final ModelSettingsApi _api = ModelSettingsApi(widget.http);
+  ModelSettingsData? _data;
+  Map<String, dynamic>? _embeddingStatus;
+  Map<String, dynamic>? _codex;
   String? _codexError;
-  List<Map<String, dynamic>> _codexModels = const [];
+  final Map<ModelSlot, ConnectionTest> _tests = {};
+  final Set<ModelSlot> _testing = {};
+  final Set<String> _checking = {};
+  bool _loading = true;
   String? _error;
   String? _notice;
-  Map<String, dynamic>? _test;
-  Map<String, dynamic>? _embeddingStatus;
-  int _requestRevision = 0;
+  int _revision = 0;
 
-  Future<void> _saveKey();
-  Future<void> _removeKey();
-  Future<void> _pickCodex(TextEditingController controller);
-  Future<void> _pick(TextEditingController controller, String title);
-  List<Map<String, dynamic>> get _visibleCodexModels;
-  List<String> get _reasoningEfforts;
-  String? get _defaultReasoningEffort;
-}
-
-class _ModelSettingsScreenState extends _ModelSettingsController
-    with _ModelSettingsCards {
   @override
   void initState() {
     super.initState();
     unawaited(_load());
   }
 
-  @override
-  void dispose() {
-    _key.dispose();
-    _chat.dispose();
-    _fast.dispose();
-    _embedding.dispose();
-    super.dispose();
-  }
-
-  void _apply(Map<String, dynamic> data, {bool keyOnly = false}) {
-    _keyConfigured = asJsonBool(data['openRouterKeyConfigured']);
-    if (keyOnly) return;
-    _provider = asJsonString(data['provider']) ?? 'codex';
-    _chat.text = asJsonString(data['chatModel']) ?? '';
-    _fast.text = asJsonString(data['fastModel']) ?? '';
-    _reasoningEffort = asJsonString(data['reasoningEffort']) ?? '';
-    _embedding.text = asJsonString(data['embeddingModel']) ?? '';
-  }
-
   Future<void> _load() async {
-    final revision = ++_requestRevision;
+    final revision = ++_revision;
     try {
-      final response = await widget.http.get<dynamic>(
-        '/api/v1/settings/models',
-      );
-      if (!mounted || revision != _requestRevision) return;
+      final data = await _api.load();
+      if (!mounted || revision != _revision) return;
       setState(() {
-        _apply(jsonObject(response.data) ?? const {});
+        _data = data;
         _loading = false;
         _error = null;
       });
       unawaited(_loadEmbeddingStatus());
-      await _loadCodex(revision);
-      if (_provider == 'openrouter' && _chat.text.trim().isNotEmpty) {
-        unawaited(_loadOpenRouterReasoningEfforts(_chat.text.trim(), revision));
-      }
+      unawaited(_loadCodex());
     } on DioException catch (error) {
-      if (!mounted || revision != _requestRevision) return;
+      if (!mounted || revision != _revision) return;
       setState(() {
         _loading = false;
-        _codexLoading = false;
         _error =
             firstProblemMessage(error.response?.data) ??
             'Could not load model settings.';
       });
-    } catch (_) {
-      if (!mounted || revision != _requestRevision) return;
-      setState(() {
-        _loading = false;
-        _codexLoading = false;
-        _error = 'Could not load model settings.';
-      });
     }
   }
 
-  void _applyCodex(Map<String, dynamic> data) {
-    _installedVersion = asJsonString(data['installedVersion']);
-    _pinnedVersion = asJsonString(data['pinnedVersion']);
-    _matchesPinned = asJsonBool(data['matchesPinnedVersion']);
-    _codexError = asJsonString(data['error']);
-    _codexModels = jsonMaps(data['models']);
-  }
-
-  /// Which embedding model serves memory search; best effort, the card just stays hidden on failure.
+  /// Which embedding model serves memory search; best effort.
   Future<void> _loadEmbeddingStatus() async {
     try {
       final response = await widget.http.get<dynamic>(
         '/api/v1/settings/models/embedding',
       );
-      if (!mounted) return;
-      setState(() => _embeddingStatus = jsonObject(response.data));
+      if (mounted) setState(() => _embeddingStatus = jsonObject(response.data));
     } on DioException {
       // Older servers do not have this endpoint.
     }
   }
 
-  Future<void> _loadCodex([int? revision]) async {
-    final expected = revision ?? _requestRevision;
+  static const _codexLoadError =
+      'Could not load the models supported by the installed Codex CLI.';
+
+  /// The Codex CLI version Jarvis manages; shown on the Codex row.
+  Future<void> _loadCodex() async {
     try {
       final response = await widget.http.get<dynamic>(
         '/api/v1/settings/models/codex',
       );
-      if (!mounted || expected != _requestRevision) return;
+      if (!mounted) return;
       final data = jsonObject(response.data);
-      if (data == null) {
-        setState(() {
-          _codexLoading = false;
-          _codexError =
-              'Could not load the models supported by the installed Codex CLI.';
-        });
-        return;
-      }
       setState(() {
-        _applyCodex(data);
-        _codexLoading = false;
-        final efforts = _effortsForCodexModel(_catalogModel(_chat.text));
-        if (_reasoningEffort.isNotEmpty &&
-            !efforts.contains(_reasoningEffort)) {
-          _reasoningEffort = '';
-        }
+        _codex = data;
+        _codexError = data == null
+            ? _codexLoadError
+            : asJsonString(data['error']);
       });
     } on DioException catch (error) {
-      if (!mounted || expected != _requestRevision) return;
-      setState(() {
-        _codexLoading = false;
-        _codexError =
-            firstProblemMessage(error.response?.data) ??
-            'Could not load the models supported by the installed Codex CLI.';
-      });
-    } catch (_) {
-      if (!mounted || expected != _requestRevision) return;
-      setState(() {
-        _codexLoading = false;
-        _codexError =
-            'Could not load the models supported by the installed Codex CLI.';
-      });
+      if (!mounted) return;
+      setState(
+        () => _codexError =
+            firstProblemMessage(error.response?.data) ?? _codexLoadError,
+      );
     }
   }
 
-  Future<void> _loadOpenRouterReasoningEfforts(
-    String model,
-    int revision,
-  ) async {
+  Future<void> _openSlot(ModelSlot slot) async {
+    final data = _data;
+    if (data == null) return;
+    final saved = await showModelSlotSheet(
+      context,
+      api: _api,
+      data: data,
+      slot: slot,
+    );
+    if (saved == null || !mounted) return;
+    setState(() {
+      _data = saved;
+      _tests.remove(slot);
+      _notice = '${slot.title} model saved.';
+    });
+    if (slot == ModelSlot.embedding) unawaited(_loadEmbeddingStatus());
+  }
+
+  Future<void> _test(ModelSlot slot) async {
+    setState(() => _testing.add(slot));
     try {
-      final response = await widget.http.get<dynamic>(
-        '/api/v1/settings/models/openrouter/catalog',
-        queryParameters: {'search': model},
-      );
-      if (!mounted || revision != _requestRevision) return;
-      final models = jsonMaps(response.data);
-      final selected = models.where(
-        (candidate) => asJsonString(candidate['id']) == model,
-      );
-      final efforts = selected.isEmpty
-          ? <String>[]
-          : (selected.first['supportedReasoningEfforts'] as List<dynamic>? ??
-                    const [])
-                .map(asJsonString)
-                .whereType<String>()
-                .toList();
-      setState(() {
-        _openRouterReasoningEfforts = efforts;
-        if (_reasoningEffort.isNotEmpty &&
-            !efforts.contains(_reasoningEffort)) {
-          _reasoningEffort = '';
-        }
-      });
-    } catch (_) {
-      if (!mounted || revision != _requestRevision) return;
-      setState(() => _openRouterReasoningEfforts = const []);
-    }
-  }
-
-  @override
-  List<Map<String, dynamic>> get _visibleCodexModels {
-    final selected = _chat.text.trim();
-    return [
-      for (final model in _codexModels)
-        if (!asJsonBool(model['hidden']) ||
-            (asJsonString(model['model']) ?? asJsonString(model['id'])) ==
-                selected)
-          model,
-    ];
-  }
-
-  Map<String, dynamic>? _catalogModel(String selected) {
-    final id = selected.trim();
-    if (id.isEmpty) {
-      for (final model in _codexModels) {
-        if (asJsonBool(model['isDefault'])) return model;
+      final result = await _api.test(slot);
+      if (mounted) setState(() => _tests[slot] = result);
+    } on DioException catch (error) {
+      if (mounted) {
+        setState(
+          () => _tests[slot] = ConnectionTest(
+            ok: false,
+            error:
+                firstProblemMessage(error.response?.data) ??
+                'The test could not run.',
+          ),
+        );
       }
-      return null;
+    } finally {
+      if (mounted) setState(() => _testing.remove(slot));
     }
-    for (final model in _codexModels) {
-      if ((asJsonString(model['model']) ?? asJsonString(model['id'])) == id) {
-        return model;
-      }
-    }
-    return null;
   }
 
-  List<String> _effortsForCodexModel(Map<String, dynamic>? model) =>
-      jsonMaps(model?['supportedReasoningEfforts'])
-          .map((effort) => asJsonString(effort['reasoningEffort']))
-          .whereType<String>()
-          .toList();
+  Future<void> _check(ProviderStatus provider) async {
+    setState(() => _checking.add(provider.id));
+    try {
+      await _api.checkHealth(provider.id);
+      final data = await _api.load();
+      if (mounted) setState(() => _data = data);
+    } on DioException {
+      // The row keeps its last known state.
+    } finally {
+      if (mounted) setState(() => _checking.remove(provider.id));
+    }
+  }
 
-  @override
-  List<String> get _reasoningEfforts => _provider == 'openrouter'
-      ? _openRouterReasoningEfforts
-      : _effortsForCodexModel(_catalogModel(_chat.text));
-
-  @override
-  String? get _defaultReasoningEffort =>
-      asJsonString(_catalogModel(_chat.text)?['defaultReasoningEffort']);
-
-  @override
-  Future<void> _pickCodex(TextEditingController controller) async {
-    final selected = controller.text.trim();
-    final models = [
-      for (final model in _codexModels)
-        if (!asJsonBool(model['hidden']) ||
-            (asJsonString(model['model']) ?? asJsonString(model['id'])) ==
-                selected)
-          model,
-    ];
-    final picked = await showModalBottomSheet<String>(
+  Future<void> _addKey(ProviderStatus provider) async {
+    final key = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => CodexModelPicker(models: models, selected: selected),
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => _KeySheet(provider: provider),
     );
-    if (picked != null && mounted) {
-      setState(() {
-        controller.text = picked;
-        if (controller == _chat) {
-          final selectedModel = _catalogModel(picked);
-          final efforts = _effortsForCodexModel(selectedModel);
-          if (_reasoningEffort.isNotEmpty &&
-              !efforts.contains(_reasoningEffort)) {
-            _reasoningEffort = '';
-          }
-        }
-      });
-    }
-  }
-
-  Future<void> _run(
-    Future<Response<dynamic>> Function() request,
-    String success, {
-    bool keyOnly = false,
-  }) async {
-    setState(() {
-      _saving = true;
-      _error = null;
-      _notice = null;
-    });
+    if (key == null || !mounted) return;
     try {
-      final response = await request();
+      final data = await _api.saveKey(provider.id, key);
       if (!mounted) return;
       setState(() {
-        _apply(jsonObject(response.data) ?? const {}, keyOnly: keyOnly);
-        _notice = success;
+        _data = data;
+        _notice = data.provider(provider.id)?.health == 'down'
+            ? '${provider.name} key saved, but the provider did not accept it. Check the key.'
+            : '${provider.name} key saved.';
       });
-      if (!keyOnly) unawaited(_loadEmbeddingStatus());
     } on DioException catch (error) {
       if (!mounted) return;
       setState(
         () => _error =
             firstProblemMessage(error.response?.data) ??
-            'Jarvis could not save that change.',
+            'Could not save the ${provider.name} key.',
       );
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _error = 'Jarvis could not save that change.');
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
-  @override
-  Future<void> _saveKey() async {
-    final value = _key.text.trim();
-    if (value.isEmpty) return;
-    await _run(
-      () => widget.http.put<dynamic>(
-        '/api/v1/settings/models/openrouter-key',
-        data: {'value': value},
-      ),
-      'OpenRouter key saved securely.',
-      keyOnly: true,
-    );
-    _key.clear();
-  }
-
-  @override
-  Future<void> _removeKey() async {
-    final embeddingOnly = _provider == 'codex';
+  Future<void> _removeKey(ProviderStatus provider) async {
+    final using = ModelSlot.values
+        .where((slot) => _data?.assignments[slot]?.provider == provider.id)
+        .map((slot) => slot.title.toLowerCase())
+        .toList();
     final confirmed = await showJarvisConfirm(
       context,
-      title: 'Remove OpenRouter key?',
-      message: embeddingOnly
-          ? 'Semantic memory search stops until you add a key and embedding model again.'
-          : 'Jarvis switches back to ChatGPT (Codex) for chat and clears any OpenRouter embedding model.',
-      confirmLabel: 'Remove',
+      title: 'Remove the ${provider.name} key?',
+      message: using.isEmpty
+          ? 'Jarvis stops using ${provider.name}.'
+          : 'These go back to their defaults: ${using.join(', ')}.',
+      confirmLabel: 'Remove key',
       destructive: true,
-      icon: PhosphorIconsRegular.key,
     );
-    if (!confirmed) return;
-    await _run(
-      () =>
-          widget.http.delete<dynamic>('/api/v1/settings/models/openrouter-key'),
-      'OpenRouter key removed.',
-    );
-  }
-
-  Future<void> _save() => _run(
-    () => widget.http.put<dynamic>(
-      '/api/v1/settings/models',
-      data: {
-        'provider': _provider,
-        'chatModel': _chat.text.trim(),
-        'fastModel': _fast.text.trim(),
-        'reasoningEffort': _reasoningEffort,
-        'embeddingModel': _embedding.text.trim(),
-      },
-    ),
-    'Model settings saved. New replies use them right away.',
-  );
-
-  Future<void> _testConnection() async {
-    setState(() {
-      _testing = true;
-      _test = null;
-    });
+    if (!confirmed || !mounted) return;
     try {
-      final response = await widget.http.post<dynamic>(
-        '/api/v1/settings/models/test',
-      );
-      if (mounted) setState(() => _test = jsonObject(response.data));
+      final data = await _api.removeKey(provider.id);
+      if (mounted) {
+        setState(() {
+          _data = data;
+          _notice = '${provider.name} key removed.';
+        });
+      }
     } on DioException catch (error) {
-      if (mounted) {
-        setState(
-          () => _test = {
-            'ok': false,
-            'error':
-                firstProblemMessage(error.response?.data) ??
-                'The test request failed.',
-          },
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _test = {'ok': false, 'error': 'The test request failed.'},
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _testing = false);
+      if (!mounted) return;
+      setState(
+        () => _error =
+            firstProblemMessage(error.response?.data) ??
+            'Could not remove the ${provider.name} key.',
+      );
     }
   }
 
   @override
-  Future<void> _pick(TextEditingController controller, String title) async {
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => OpenRouterModelPicker(http: widget.http, title: title),
-    );
-    if (picked != null && mounted) {
-      setState(() => controller.text = picked);
-      if (controller == _chat) {
-        final effortRevision = _requestRevision;
-        await _loadOpenRouterReasoningEfforts(picked, effortRevision);
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const PageTitle('Models')),
-    body: _loading
-        ? const LoadingState()
-        : SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-              children: [
-                ContentWidth(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      CodexSignInCard(http: widget.http),
-                      _providerCard(),
-                      const SizedBox(height: 16),
-                      _codexCard(),
-                      const SizedBox(height: 16),
-                      _keyCard(embeddingOnly: _provider == 'codex'),
-                      const SizedBox(height: 16),
-                      _modelsCard(),
-                      if (_error != null)
-                        InlineNotice(
-                          message: _error!,
-                          tone: NoticeTone.danger,
-                          margin: const EdgeInsets.only(top: 16),
-                        ),
-                      if (_notice != null)
-                        InlineNotice(
-                          message: _notice!,
-                          tone: NoticeTone.success,
-                          margin: const EdgeInsets.only(top: 16),
-                        ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton.icon(
-                              key: const Key('save-models'),
-                              onPressed: _saving
-                                  ? null
-                                  : () => unawaited(_save()),
-                              icon: const Icon(
-                                PhosphorIconsRegular.check,
-                                size: 18,
-                              ),
-                              label: const Text('Save'),
-                            ),
+  Widget build(BuildContext context) {
+    final data = _data;
+    return Scaffold(
+      appBar: AppBar(title: const PageTitle('Models')),
+      body: _loading
+          ? const LoadingState()
+          : data == null
+          ? ErrorState(
+              message: _error ?? 'Could not load model settings.',
+              onRetry: _load,
+            )
+          : OrbRefresh(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
+                children: [
+                  ContentWidth(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_error != null)
+                          InlineNotice(
+                            message: _error!,
+                            tone: NoticeTone.danger,
+                            margin: const EdgeInsets.only(bottom: 8),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              key: const Key('test-models'),
-                              onPressed: _testing
-                                  ? null
-                                  : () => unawaited(_testConnection()),
-                              icon: _testing
-                                  ? const SizedBox.square(
-                                      dimension: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      PhosphorIconsRegular.lightning,
-                                      size: 18,
-                                    ),
-                              label: const Text('Test'),
-                            ),
+                        if (_notice != null)
+                          InlineNotice(
+                            key: const Key('models-notice'),
+                            message: _notice!,
+                            tone: NoticeTone.success,
+                            margin: const EdgeInsets.only(bottom: 8),
                           ),
+                        const GroupLabel('Providers'),
+                        for (final (index, provider) in data.providers.indexed)
+                          _providerRow(provider, index),
+                        if (data.assignments.values.any(
+                          (a) => a.provider == 'codex',
+                        )) ...[
+                          CodexSignInCard(http: widget.http),
+                          const SizedBox(height: 10),
                         ],
-                      ),
-                      if (_test != null) _testResult(),
-                    ],
+                        const GroupLabel('What each model does'),
+                        for (final (index, slot) in ModelSlot.values.indexed)
+                          _slotRow(data, slot, index),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _providerRow(ProviderStatus provider, int index) {
+    final colors = JarvisColors.of(context);
+    final health = switch (provider.health) {
+      'healthy' =>
+        'Healthy${provider.latencyMs == null ? '' : ' · ${provider.latencyMs!.round()} ms'}',
+      'degraded' => 'Slow or failing recently',
+      'down' => provider.lastError ?? 'Not answering',
+      _ => provider.usable ? 'Not checked yet' : 'Add a key to use its models',
+    };
+    final caption = [
+      if (provider.preferred) 'Recommended',
+      if (provider.id == 'codex')
+        'ChatGPT account'
+      else
+        provider.keyConfigured ? 'Connected' : 'Not connected',
+    ].join(' · ');
+    final codex = provider.id == 'codex' ? _codexDetail() : null;
+    return FeatureRow(
+      key: Key('provider-${provider.id}'),
+      trailing: codex?.$1,
+      extra: codex?.$2,
+      index: index,
+      icon: provider.usable
+          ? PhosphorIconsRegular.plugsConnected
+          : PhosphorIconsRegular.plugs,
+      badgeColor: provider.health == 'down' ? colors.danger : null,
+      caption: caption,
+      title: provider.name,
+      subtitle: health,
+      actions: [
+        if (provider.needsKey && !provider.keyConfigured)
+          PillAction(
+            key: Key('add-key-${provider.id}'),
+            label: 'Add key',
+            icon: PhosphorIconsRegular.key,
+            primary: provider.preferred,
+            compact: true,
+            onPressed: () => _addKey(provider),
+          ),
+        if (provider.usable)
+          PillAction(
+            key: Key('check-${provider.id}'),
+            label: _checking.contains(provider.id) ? 'Checking…' : 'Check',
+            compact: true,
+            onPressed: _checking.contains(provider.id)
+                ? null
+                : () => _check(provider),
+          ),
+        if (provider.needsKey && provider.keyConfigured) ...[
+          PillAction(
+            label: 'Replace key',
+            compact: true,
+            onPressed: () => _addKey(provider),
+          ),
+          PillAction(
+            key: Key('remove-key-${provider.id}'),
+            label: 'Remove',
+            compact: true,
+            onPressed: () => _removeKey(provider),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Jarvis owns the Codex version: it relies on that release's protocol, so there is nothing to choose here.
+  (Widget?, Widget) _codexDetail() {
+    final colors = JarvisColors.of(context);
+    final codex = _codex;
+    final installed = asJsonString(codex?['installedVersion']);
+    final pinned = asJsonString(codex?['pinnedVersion']);
+    final matches = asJsonBool(codex?['matchesPinnedVersion']);
+    final String? detail;
+    if (codex == null) {
+      detail = null;
+    } else if (pinned == null) {
+      detail = installed == null
+          ? 'Installed version unknown.'
+          : 'Installed $installed.';
+    } else if (matches) {
+      detail = 'Jarvis keeps Codex at $pinned, the version it is tested with.';
+    } else {
+      detail =
+          'Installed ${installed ?? 'version unknown'}. '
+          'Jarvis switches to $pinned, the version it is tested with, when the server starts.';
+    }
+    return (
+      pinned == null
+          ? null
+          : StatusPill(
+              label: matches ? 'Managed by Jarvis' : 'Being updated',
+              color: matches ? colors.success : colors.warning,
+            ),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (detail != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                detail,
+                style: TextStyle(color: colors.inkSoft, height: 1.4),
+              ),
+            ),
+          if (_codexError != null)
+            InlineNotice(
+              message: _codexError!,
+              tone: NoticeTone.danger,
+              margin: const EdgeInsets.only(top: 8),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _slotRow(ModelSettingsData data, ModelSlot slot, int index) {
+    final assignment = data.assignments[slot];
+    final providerName = assignment == null
+        ? null
+        : data.provider(assignment.provider)?.name ?? assignment.provider;
+    final title = switch (assignment) {
+      ModelAssignment(provider: 'codex', model: null) =>
+        slot == ModelSlot.realtime ? 'Codex realtime' : 'Codex account default',
+      ModelAssignment(:final model?) => model,
+      _ => switch (slot) {
+        ModelSlot.fast || ModelSlot.voice =>
+          'Same as ${slot == ModelSlot.voice && data.assignments[ModelSlot.fast] != null ? 'fast tasks' : 'chat'}',
+        ModelSlot.embedding => 'Server default',
+        _ => 'Not set',
+      },
+    };
+    final details = [
+      if (assignment?.reasoningEffort case final effort?) '$effort reasoning',
+      if (assignment?.voice case final voice?) 'Voice $voice',
+      if ((data.fallbacks[slot] ?? const []).isNotEmpty)
+        '${data.fallbacks[slot]!.length} fallback${data.fallbacks[slot]!.length == 1 ? '' : 's'}',
+      if (slot == ModelSlot.embedding) ?_embeddingLine(),
+    ];
+    final test = _tests[slot];
+    return FeatureRow(
+      key: Key('slot-${slot.id}'),
+      index: index,
+      icon: slot.icon,
+      caption: providerName == null
+          ? slot.title
+          : '${slot.title} · $providerName',
+      title: title,
+      subtitle: details.isEmpty ? slot.description : details.join(' · '),
+      quiet: assignment == null && slot != ModelSlot.primary,
+      trailing: Icon(
+        PhosphorIconsRegular.caretRight,
+        color: JarvisColors.of(context).muted,
+      ),
+      onTap: () => _openSlot(slot),
+      extra: test == null
+          ? null
+          : InlineNotice(
+              key: Key('test-${slot.id}'),
+              margin: const EdgeInsets.only(top: 8),
+              tone: test.ok ? NoticeTone.success : NoticeTone.danger,
+              message: test.ok
+                  ? [
+                      'Answered in ${test.latencyMs} ms',
+                      if (test.firstByteMs != null)
+                        'first output after ${test.firstByteMs} ms',
+                      ?test.detail,
+                    ].join(' · ')
+                  : test.error ?? 'The model did not answer.',
+            ),
+      actions: [
+        if (assignment != null ||
+            slot.isLanguage ||
+            slot == ModelSlot.embedding)
+          PillAction(
+            key: Key('test-slot-${slot.id}'),
+            label: _testing.contains(slot) ? 'Testing…' : 'Test',
+            compact: true,
+            onPressed: _testing.contains(slot) ? null : () => _test(slot),
+          ),
+      ],
+    );
+  }
+
+  String? _embeddingLine() {
+    final status = _embeddingStatus;
+    if (status == null) return null;
+    final active = asJsonInt(status['activeMemories']);
+    final embedded = asJsonInt(status['embeddedMemories']);
+    if (status['reachable'] == false) return 'Not answering';
+    return active == 0 ? null : '$embedded of $active memories indexed';
+  }
+}
+
+class _KeySheet extends StatefulWidget {
+  const _KeySheet({required this.provider});
+
+  final ProviderStatus provider;
+
+  @override
+  State<_KeySheet> createState() => _KeySheetState();
+}
+
+class _KeySheetState extends State<_KeySheet> {
+  final _key = TextEditingController();
+
+  @override
+  void dispose() {
+    _key.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _key.text.trim();
+    if (value.isEmpty) return;
+    Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(
+      20,
+      0,
+      20,
+      24 + MediaQuery.viewInsetsOf(context).bottom,
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '${widget.provider.name} API key',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Stored encrypted on your Jarvis server and only sent to ${widget.provider.name}. It is never shown again.',
+          style: TextStyle(color: JarvisColors.of(context).inkSoft),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          key: const Key('provider-key'),
+          controller: _key,
+          autofocus: true,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _submit(),
+          decoration: const InputDecoration(labelText: 'API key'),
+        ),
+        const SizedBox(height: 16),
+        Align(
+          alignment: Alignment.centerRight,
+          child: ValueListenableBuilder(
+            valueListenable: _key,
+            builder: (context, value, _) => PillAction(
+              key: const Key('save-provider-key'),
+              label: 'Save key',
+              primary: true,
+              onPressed: value.text.trim().isEmpty ? null : _submit,
             ),
           ),
+        ),
+      ],
+    ),
   );
 }

@@ -160,15 +160,24 @@ internal static class ApiServiceRegistration
         services.AddSingleton<McpConnectionPool>();
         services.AddScoped<McpToolHost>();
         services.AddScoped<AgentRunCoordinator>();
+        services.AddScoped<Jarvis.Api.Endpoints.ModelAssignmentValidator>();
         services.AddScoped<ConversationTurnService>();
         services.AddScoped<ApprovalDecisionService>();
         services.AddSingleton<RemoteQueryHost>();
         services.AddSingleton<RemoteQueryExecutor>();
         services.AddSingleton<TurnPrewarmer>();
         services.AddSingleton<VoiceBackendSession>();
+        services.AddSingleton(provider => Jarvis.Api.Realtime.Engines.VoiceLatencyTargets.From(
+            provider.GetRequiredService<IConfiguration>()));
+        services.AddSingleton<Jarvis.Api.Realtime.Engines.VoiceMetricsStore>();
+        services.AddSingleton<Jarvis.Api.Realtime.Engines.VoiceToolInvoker>();
+        services.AddSingleton<Jarvis.Api.Realtime.Engines.VoiceEngineFactory>();
         services.AddSingleton<VoiceRuntime>();
         services.AddHostedService(provider => provider.GetRequiredService<VoiceRuntime>());
         services.AddSingleton<CodexInstallation>();
+        // The Codex model list comes from the installed CLI, which only the API host runs.
+        services.AddSingleton<Jarvis.Agents.ModelProviders.Catalog.IModelCatalogSource,
+            Jarvis.Agents.ModelProviders.Catalog.CodexCatalogSource>();
         services.AddHostedService<CodexVersionGuard>();
         services.AddSingleton<CodexSignIn>();
         services.AddHttpClient("firebase-messaging", client => client.Timeout = TimeSpan.FromSeconds(15));

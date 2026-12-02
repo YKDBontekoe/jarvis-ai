@@ -20,6 +20,9 @@ This folder is the canonical reference for humans and coding agents working in t
 |-------|----------|
 | HTTP API surface (`/api/v1`, hubs, A2A) | [backend/api-reference.md](backend/api-reference.md) |
 | Agent tools and contributors | [backend/agent-tools.md](backend/agent-tools.md) |
+| Model providers, purposes, catalogs, keys, fallbacks | [backend/model-providers.md](backend/model-providers.md) |
+| Voice engines, turn-taking, speculation, latency | [backend/voice-engines.md](backend/voice-engines.md) |
+| Decision records | [architecture/adr/](architecture/adr/) |
 | Assistant profiles | [backend/assistant-profiles.md](backend/assistant-profiles.md) |
 | Temporal workflows and worker | [backend/temporal.md](backend/temporal.md) |
 | Memory, knowledge graph, learning | [backend/memory-knowledge-learning.md](backend/memory-knowledge-learning.md) |

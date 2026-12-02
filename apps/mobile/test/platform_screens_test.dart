@@ -632,4 +632,96 @@ void main() {
     expect(saved['captions'], isFalse);
     expect(saved['voice'], 'cove');
   });
+
+  testWidgets(
+    'voice settings switch engines, explain what is missing and show latency',
+    (tester) async {
+      Map<String, Object?> settings(String engine) => {
+        'handsFree': true,
+        'captions': true,
+        'voice': 'cove',
+        'defaultVoice': 'cove',
+        'voices': [
+          {'id': 'cove', 'name': 'Cove', 'isDefault': true},
+        ],
+        'engine': engine,
+        'backchannels': true,
+        'speculation': true,
+        'engines': [
+          {
+            'id': 'codex-realtime',
+            'name': 'Codex realtime',
+            'description': 'ChatGPT account.',
+            'ready': true,
+          },
+          {
+            'id': 'native-realtime',
+            'name': 'Native realtime',
+            'description': 'One model.',
+            'ready': false,
+            'reason': 'Choose a realtime model from Vercel AI Gateway first.',
+          },
+          {
+            'id': 'cascade',
+            'name': 'Streaming pipeline',
+            'description': 'Live speech-to-text.',
+            'ready': true,
+            'model': 'elevenlabs/scribe-v2-realtime → deepseek/deepseek-v4.1-flash → elevenlabs/eleven-flash-v2.5',
+          },
+        ],
+      };
+      http.on('GET', '/api/v1/settings/voice', settings('codex-realtime'));
+      http.on('PUT', '/api/v1/settings/voice', settings('cascade'));
+      http.on('GET', '/api/v1/voice/metrics', {
+        'turns': 12,
+        'metrics': [
+          {
+            'metric': 'perceived',
+            'count': 12,
+            'p50': 131,
+            'p95': 140,
+            'target': 150,
+          },
+          {
+            'metric': 'response',
+            'count': 12,
+            'p50': 655,
+            'p95': 900,
+            'target': 800,
+          },
+          {
+            'metric': 'interruption',
+            'count': 4,
+            'p50': 41,
+            'p95': 44,
+            'target': 80,
+          },
+        ],
+      });
+      await show(tester, VoiceSettingsScreen(http: http.client()));
+
+      expect(
+        find.text('Choose a realtime model from Vercel AI Gateway first.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('LAST 12 TURNS'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(
+          RegExp('Heard you 131 milliseconds, target 150, met'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('engine-native-realtime')));
+      await tester.pumpAndSettle();
+      expect(http.sent('PUT', '/api/v1/settings/voice'), isEmpty);
+
+      await tester.tap(find.byKey(const Key('engine-cascade')));
+      await tester.pumpAndSettle();
+      final saved =
+          http.sent('PUT', '/api/v1/settings/voice').single.body as Map;
+      expect(saved['engine'], 'cascade');
+      expect(find.byKey(const Key('voice-speculation')), findsOneWidget);
+    },
+  );
 }

@@ -1,4 +1,5 @@
 using Jarvis.Application.Integrations;
+using Jarvis.Application.Models;
 using Jarvis.Application.Settings;
 using Jarvis.Application.Usage;
 using Microsoft.Extensions.AI;
@@ -29,10 +30,19 @@ public interface IChatClientResolver
 
     /// <summary>Returns null when no embedding model is configured for the owner or the server.</summary>
     Task<EmbeddingModel?> GetEmbeddingModelAsync(Guid ownerId, CancellationToken cancellationToken);
+
+    /// <summary>The chat client of a language slot (<see cref="ModelSlots.Voice"/> for the voice pipeline).</summary>
+    Task<IChatClient> GetSlotChatClientAsync(Guid ownerId, string slot, CancellationToken cancellationToken) =>
+        GetChatClientAsync(ownerId, slot == ModelSlots.Primary ? ModelPurpose.Chat : ModelPurpose.Background,
+            cancellationToken);
 }
 
 public sealed record EmbeddingModel(string Name, IEmbeddingGenerator<string, Embedding<float>> Generator);
 
+/// <summary>
+/// Routes each purpose to the owner's per-slot provider and model (<see cref="ModelSettings.Effective"/>), wraps it
+/// in reasoning-effort, usage and telemetry decorators, and chains the slot's configured fallbacks behind it.
+/// </summary>
 internal sealed class ChatClientResolver(
     IChatClient codexClient,
     IOwnerSettingsStore settingsStore,
@@ -42,10 +52,14 @@ internal sealed class ChatClientResolver(
     IModelPriceLookup prices,
     ILogger<ChatClientResolver> logger,
     Jarvis.Agents.Learning.MemoryReviewClient? memoryReviewClient = null,
-    Jarvis.Application.Learning.ITurnTraceCollector? turn = null) : IChatClientResolver
+    Jarvis.Application.Learning.ITurnTraceCollector? turn = null,
+    ProviderHealthMonitor? health = null,
+    Catalog.ModelCatalogService? catalog = null) : IChatClientResolver
 {
-    private readonly Dictionary<(Guid, ModelPurpose, string, string?, string?, string?), IChatClient> _chatClients = [];
+    private readonly Dictionary<string, IChatClient> _chatClients = [];
     private readonly Dictionary<Guid, EmbeddingModel?> _embeddingModels = [];
+    private readonly ModelProviderKeys _keys = new(credentials);
+    private readonly ProviderHealthMonitor _health = health ?? new ProviderHealthMonitor();
 
     public async Task<IChatClient> GetChatClientAsync(Guid ownerId, ModelPurpose purpose,
         CancellationToken cancellationToken, ModelSettings? overlay = null)
@@ -61,50 +75,95 @@ internal sealed class ChatClientResolver(
         }
         var ownerSettings = await GetSettingsAsync(ownerId, cancellationToken);
         var settings = overlay is null ? ownerSettings : Merge(ownerSettings, overlay);
-        var cacheKey = (ownerId, purpose, settings.Provider, settings.ChatModel, settings.FastModel,
-            settings.ReasoningEffort);
+        return await GetClientAsync(ownerId, settings, SlotFor(purpose), purpose, cancellationToken);
+    }
+
+    public async Task<IChatClient> GetSlotChatClientAsync(Guid ownerId, string slot,
+        CancellationToken cancellationToken)
+    {
+        var settings = await GetSettingsAsync(ownerId, cancellationToken);
+        var purpose = slot == ModelSlots.Primary ? ModelPurpose.Chat : ModelPurpose.Background;
+        return await GetClientAsync(ownerId, settings, slot, purpose, cancellationToken);
+    }
+
+    private async Task<IChatClient> GetClientAsync(Guid ownerId, ModelSettings settings, string slot,
+        ModelPurpose purpose, CancellationToken cancellationToken)
+    {
+        var primary = settings.Effective(slot) ?? new ModelAssignment(ModelProviderIds.Codex, null);
+        var chain = new List<ModelAssignment> { primary };
+        chain.AddRange(settings.FallbacksFor(slot).Where(item => item != primary));
+        if (slot is ModelSlots.Fast or ModelSlots.Voice)
+            chain.AddRange(settings.FallbacksFor(ModelSlots.Primary).Where(item => !chain.Contains(item)));
+        var cacheKey = string.Join('|', new object[] { ownerId, purpose, slot }
+            .Concat(chain.Select(item => $"{item.Provider}:{item.Model}:{item.ReasoningEffort}")));
         if (_chatClients.TryGetValue(cacheKey, out var cached)) return cached;
-        IChatClient client = codexClient;
-        var provider = UsageProviders.Codex;
-        if (settings.UsesOpenRouter && await GetOpenRouterKeyAsync(ownerId, cancellationToken) is { } apiKey)
+
+        var candidates = new List<FallbackChatClient.Candidate>();
+        foreach (var assignment in chain)
+            if (await BuildAsync(ownerId, assignment, purpose, cancellationToken) is { } built)
+                candidates.Add(built);
+        if (candidates.Count == 0)
         {
-            var model = purpose switch
-            {
-                ModelPurpose.Background => settings.FastModel ?? settings.ChatModel,
-                _ => settings.ChatModel
-            };
-            if (model is not null)
-            {
-                client = clientFactory.CreateOpenRouterChatClient(apiKey, model);
-                provider = UsageProviders.OpenRouter;
-            }
+            logger.LogWarning("Owner {OwnerId} selected {Provider} for {Slot} without an API key; using Codex.",
+                ownerId, primary.Provider, slot);
+            candidates.Add(Wrap(codexClient, UsageProviders.Codex, null, ownerId, purpose));
         }
-        else if (settings.UsesOpenRouter)
+        var client = candidates.Count == 1
+            ? candidates[0].Client
+            : new FallbackChatClient(candidates, _health, logger, OnUnavailable);
+        _chatClients[cacheKey] = client;
+        return client;
+    }
+
+    private async Task<FallbackChatClient.Candidate?> BuildAsync(Guid ownerId, ModelAssignment assignment,
+        ModelPurpose purpose, CancellationToken cancellationToken)
+    {
+        IChatClient client;
+        string provider;
+        if (assignment.Provider == ModelProviderIds.Codex)
         {
-            logger.LogWarning("Owner {OwnerId} selected OpenRouter without an API key; using Codex.", ownerId);
+            client = assignment.Model is { } codexModel && purpose is not ModelPurpose.Vision
+                ? new SelectedModelChatClient(codexClient, codexModel)
+                : codexClient;
+            provider = UsageProviders.Codex;
         }
-        else if (ResolveCodexModelOverride(settings, purpose) is { } codexModel)
-            client = new SelectedModelChatClient(codexClient, codexModel);
-        if ((purpose is ModelPurpose.Chat or ModelPurpose.Reasoning) && settings.ReasoningEffort is { } effort)
+        else if (OpenAiCompatibleClientFactory.IsOpenAiCompatible(assignment.Provider) && assignment.Model is { } model &&
+                 await _keys.GetAsync(ownerId, assignment.Provider, cancellationToken) is { } apiKey)
+        {
+            client = clientFactory.CreateChatClient(assignment.Provider, apiKey, model);
+            provider = assignment.Provider;
+        }
+        else return null;
+
+        if ((purpose is ModelPurpose.Chat or ModelPurpose.Reasoning) && assignment.ReasoningEffort is { } effort)
             client = new ReasoningEffortChatClient(client, effort);
+        return Wrap(client, provider, assignment.Model, ownerId, purpose);
+    }
+
+    private FallbackChatClient.Candidate Wrap(IChatClient client, string provider, string? model, Guid ownerId,
+        ModelPurpose purpose)
+    {
         // Only the Codex client has process slots to share; other providers must not see the marker.
         if (purpose is ModelPurpose.Background && provider == UsageProviders.Codex)
             client = new BackgroundPriorityChatClient(client);
         client = new UsageRecordingChatClient(client, usage, prices, ownerId, provider, PurposeName(purpose), logger, turn);
-        _chatClients[cacheKey] = client;
-        return client;
+        return new FallbackChatClient.Candidate(provider, model, client);
     }
+
+    private void OnUnavailable(string provider, string model, string reason) =>
+        catalog?.MarkUnavailable(provider, model, reason);
 
     public async Task<EmbeddingModel?> GetEmbeddingModelAsync(Guid ownerId, CancellationToken cancellationToken)
     {
         if (_embeddingModels.TryGetValue(ownerId, out var cached)) return cached;
         var settings = await GetSettingsAsync(ownerId, cancellationToken);
         EmbeddingModel? model = null;
-        if (settings.EmbeddingModel is { } embeddingModel &&
-            await GetOpenRouterKeyAsync(ownerId, cancellationToken) is { } apiKey)
-            model = new EmbeddingModel("openrouter:" + embeddingModel,
-                RecordEmbeddings(clientFactory.CreateOpenRouterEmbeddingGenerator(apiKey, embeddingModel), ownerId,
-                    embeddingModel, UsageProviders.OpenRouter));
+        if (settings.Assignment(ModelSlots.Embedding) is { Model: { } embeddingModel } assignment &&
+            OpenAiCompatibleClientFactory.IsOpenAiCompatible(assignment.Provider) &&
+            await _keys.GetAsync(ownerId, assignment.Provider, cancellationToken) is { } apiKey)
+            model = new EmbeddingModel(assignment.Provider + ":" + embeddingModel,
+                RecordEmbeddings(clientFactory.CreateEmbeddingGenerator(assignment.Provider, apiKey, embeddingModel),
+                    ownerId, embeddingModel, assignment.Provider));
         else if (clientFactory.CreateServerEmbeddingModel() is { } server)
             model = new EmbeddingModel(server.Name,
                 RecordEmbeddings(server.Generator, ownerId, ServerModelId(server.Name), UsageProviders.Server));
@@ -112,12 +171,14 @@ internal sealed class ChatClientResolver(
         return model;
     }
 
-    private static ModelSettings Merge(ModelSettings owner, ModelSettings overlay) => owner with
+    private static string SlotFor(ModelPurpose purpose) => purpose switch
     {
-        ChatModel = overlay.ChatModel ?? owner.ChatModel,
-        FastModel = overlay.FastModel ?? owner.FastModel,
-        ReasoningEffort = overlay.ReasoningEffort ?? owner.ReasoningEffort
+        ModelPurpose.Background => ModelSlots.Fast,
+        _ => ModelSlots.Primary
     };
+
+    private static ModelSettings Merge(ModelSettings owner, ModelSettings overlay) =>
+        owner.WithModelOverrides(overlay.ChatModel, overlay.FastModel, overlay.ReasoningEffort);
 
     private async Task<ModelSettings> GetSettingsAsync(Guid ownerId, CancellationToken cancellationToken) =>
         await settingsStore.GetAsync<ModelSettings>(ownerId, SettingsSections.Models, cancellationToken)
@@ -138,25 +199,6 @@ internal sealed class ChatClientResolver(
         ModelPurpose.Vision => UsagePurposes.Vision,
         _ => UsagePurposes.Background
     };
-
-    private static string? ResolveCodexModelOverride(ModelSettings settings, ModelPurpose purpose) =>
-        purpose switch
-        {
-            ModelPurpose.Chat => settings.ChatModel,
-            ModelPurpose.Background => settings.FastModel ?? settings.ChatModel,
-            ModelPurpose.Reasoning => settings.ChatModel,
-            _ => null
-        };
-
-    private async Task<string?> GetOpenRouterKeyAsync(Guid ownerId, CancellationToken cancellationToken)
-    {
-        var secrets = await credentials.GetSecretsAsync(ownerId, IntegrationCredentialProviders.OpenRouter,
-            cancellationToken);
-        return secrets is not null && secrets.TryGetValue(ModelSettings.OpenRouterKeySecret, out var key) &&
-               !string.IsNullOrWhiteSpace(key)
-            ? key
-            : null;
-    }
 
     /// <summary>Applies an owner-selected Codex model id without disposing the shared Codex client.</summary>
     private sealed class SelectedModelChatClient(IChatClient inner, string modelId) : IChatClient

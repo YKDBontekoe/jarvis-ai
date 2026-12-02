@@ -47,7 +47,15 @@ To restore the old locked-down behavior set `Codex__Access__Sandbox=read-only`, 
 | `Codex__MaxConcurrentProcesses` | 1–16, default 2. Cap on concurrent Codex processes. Background work (memory extraction, reranking, triage) can hold all but one slot, so an interactive turn never queues behind it. |
 | `Codex__ChatServiceTier` | Default `priority`. Codex "Fast" mode (OpenAI priority processing) for interactive chat replies: lower latency, but it uses more of the ChatGPT plan's Codex usage. Sent only when the model catalog offers the tier for the chosen model; background work (memory extraction, tasks, reviews) always uses the standard tier. `default` turns it off. |
 
-Owner overrides via API `/settings/models` (OpenRouter key encrypted).
+Owner overrides via API `/settings/models`: a provider and model per purpose, with keys stored encrypted (see [model-providers.md](../backend/model-providers.md)).
+
+| Key | Purpose |
+|-----|---------|
+| `AiGateway__BaseUrl` | Vercel AI Gateway origin, default `https://ai-gateway.vercel.sh` (`/v1` OpenAI-compatible, `/v4/ai` speech, transcription and realtime). Point at `tests/e2e/fake_ai_gateway.mjs` for local flows |
+| `OpenRouter__BaseUrl`, `OpenRouter__AppUrl`, `OpenRouter__AppTitle` | OpenRouter API base (default `https://openrouter.ai/api/v1`) and the optional attribution headers, which the gateway reads too |
+| `ElevenLabs__BaseUrl` | ElevenLabs API origin for direct speech, default `https://api.elevenlabs.io` |
+
+Locally, `smoke.sh` passes `AiGateway__BaseUrl`, `OpenRouter__BaseUrl` and `ElevenLabs__BaseUrl` through to the API and worker when they are set.
 
 ### Local embedding model
 
@@ -100,6 +108,8 @@ Runner side: `McpRunner__ListenUrl`, `McpRunner__MaxProcesses` (default 16), `Mc
 ## Voice / LiveKit
 
 `LiveKit__*`, `Voice__WorkerSecret`, env `LIVEKIT_PUBLIC_URL`, `LIVEKIT_BIND_ADDRESS`.
+
+`Voice__Targets__PerceivedMs` (150), `Voice__Targets__SpeculativeMs` (300), `Voice__Targets__ResponseMs` (800), `Voice__Targets__InterruptionMs` (80): the latency goals Settings → Voice and the `jarvis.voice.*` metrics compare against. The engine is chosen per owner in Settings → Voice; see [voice-engines.md](../backend/voice-engines.md).
 
 ## Channels
 

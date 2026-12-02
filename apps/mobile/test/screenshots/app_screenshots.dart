@@ -6,6 +6,7 @@ import 'package:jarvis_mobile/api/api_config.dart';
 import 'package:jarvis_mobile/features/chat/chat_entries.dart';
 import 'package:jarvis_mobile/features/chat/chat_widgets.dart';
 import 'package:jarvis_mobile/features/settings/model_settings_screen.dart';
+import 'package:jarvis_mobile/features/settings/voice_settings_screen.dart';
 import 'package:jarvis_mobile/features/home/jarvis_home.dart'
     show debugHomeClock;
 import 'package:jarvis_mobile/theme.dart';
@@ -658,14 +659,12 @@ void main() {
       ) async {
         usePhone(tester);
         final routes = ScreenshotHttp({
-          'GET /api/v1/settings/models': {
-            'provider': 'codex',
-            'chatModel': 'gpt-6.1-terra',
-            'fastModel': null,
-            'reasoningEffort': null,
-            'embeddingModel': null,
-            'openRouterKeyConfigured': false,
-            'providers': ['codex', 'openrouter'],
+          'GET /api/v1/settings/models': modelSettings(),
+          'GET /api/v1/settings/models/embedding': {
+            'source': 'local',
+            'model': 'nomic-embed-text',
+            'activeMemories': 130,
+            'embeddedMemories': 128,
           },
           'GET /api/v1/settings/models/codex': {
             'installedVersion': installed,
@@ -700,6 +699,182 @@ void main() {
         );
       });
     }
+  }
+
+  // Settings → Models → Text to speech: only speech models, prices per character, the chosen one marked.
+  for (final dark in [false, true]) {
+    screenshotTest('models speech picker ${dark ? 'dark' : 'light'}', (
+      tester,
+    ) async {
+      usePhone(tester);
+      final routes = ScreenshotHttp({
+        'GET /api/v1/settings/models': modelSettings(),
+        'GET /api/v1/settings/models/codex': const <String, Object?>{},
+        'GET /api/v1/settings/models/voices': [
+          {
+            'id': 'hpp4J3VqNfWAUOO0d1Us',
+            'name': 'Bella',
+            'description': 'Warm, professional',
+          },
+        ],
+        'GET /api/v1/settings/models/catalog': {
+          'slot': 'tts',
+          'total': 4,
+          'errors': const <Object>[],
+          'models': [
+            for (final (id, name, price, streaming) in [
+              ('elevenlabs/eleven-flash-v2.5', 'Eleven Flash v2.5', 40, true),
+              ('elevenlabs/eleven-v4-turbo', 'Eleven v4 Turbo', 40, true),
+              (
+                'microsoft/mai-voice-2.1-flash',
+                'MAI Voice 2.1 Flash',
+                15,
+                false,
+              ),
+              ('openai/tts-1', 'TTS-1', 15, false),
+            ])
+              {
+                'provider': 'vercel',
+                'id': id,
+                'name': name,
+                'slots': ['tts'],
+                'capabilities': {'streaming': streaming},
+                'pricing': [
+                  {'kind': 'characters', 'unit': '1M characters', 'usd': price},
+                ],
+                'available': true,
+              },
+          ],
+        },
+      });
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: screenshotKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: buildJarvisTheme(
+              brightness: dark ? Brightness.dark : Brightness.light,
+            ),
+            home: ModelSettingsScreen(
+              http: Dio(BaseOptions(baseUrl: 'http://fixture'))
+                ..httpClientAdapter = routes,
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await capture(tester, '35-models-overview-${dark ? 'dark' : 'light'}');
+      await tester.ensureVisible(find.byKey(const Key('slot-tts')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('slot-tts')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await capture(tester, '36-models-tts-sheet-${dark ? 'dark' : 'light'}');
+      await tester.tap(find.byKey(const Key('slot-model')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await capture(tester, '37-models-tts-picker-${dark ? 'dark' : 'light'}');
+    });
+  }
+
+  // Settings → Voice: the engine with what is missing, the pipeline switches and measured latency.
+  for (final dark in [false, true]) {
+    screenshotTest('voice engines ${dark ? 'dark' : 'light'}', (tester) async {
+      usePhone(tester);
+      final routes = ScreenshotHttp({
+        'GET /api/v1/settings/voice': {
+          'handsFree': true,
+          'captions': true,
+          'voice': 'cove',
+          'defaultVoice': 'cove',
+          'voices': [
+            {'id': 'cove', 'name': 'Cove', 'isDefault': true},
+            {'id': 'juniper', 'name': 'Juniper', 'isDefault': false},
+          ],
+          'engine': 'cascade',
+          'backchannels': true,
+          'speculation': true,
+          'engines': [
+            {
+              'id': 'cascade',
+              'name': 'Streaming pipeline',
+              'description': 'Live speech-to-text, the voice model and streaming text-to-speech.',
+              'ready': true,
+              'model': 'elevenlabs/scribe-v2-realtime → deepseek/deepseek-v4.1-flash → elevenlabs/eleven-flash-v2.5',
+            },
+            {
+              'id': 'native-realtime',
+              'name': 'Native realtime',
+              'description': 'One speech-to-speech model.',
+              'ready': false,
+              'reason': 'Choose a realtime model from Vercel AI Gateway first.',
+            },
+            {
+              'id': 'codex-realtime',
+              'name': 'Codex realtime',
+              'description': 'Speech-to-speech on the host’s ChatGPT account.',
+              'ready': true,
+            },
+          ],
+        },
+        'GET /api/v1/voice/metrics': {
+          'turns': 40,
+          'metrics': [
+            {
+              'metric': 'perceived',
+              'count': 40,
+              'p50': 131,
+              'p95': 140,
+              'target': 150,
+            },
+            {
+              'metric': 'speculative_response',
+              'count': 28,
+              'p50': 372,
+              'p95': 520,
+              'target': 300,
+            },
+            {
+              'metric': 'response',
+              'count': 12,
+              'p50': 655,
+              'p95': 900,
+              'target': 800,
+            },
+            {
+              'metric': 'interruption',
+              'count': 9,
+              'p50': 41,
+              'p95': 44,
+              'target': 80,
+            },
+          ],
+        },
+      });
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: screenshotKey,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: buildJarvisTheme(
+              brightness: dark ? Brightness.dark : Brightness.light,
+            ),
+            home: VoiceSettingsScreen(
+              http: Dio(BaseOptions(baseUrl: 'http://fixture'))
+                ..httpClientAdapter = routes,
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await capture(tester, '38-voice-engines-${dark ? 'dark' : 'light'}');
+    });
   }
 
   screenshotTest('empty state', (tester) async {

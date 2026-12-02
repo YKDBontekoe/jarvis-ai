@@ -176,8 +176,8 @@ Weeks run Monday to Sunday; a weekly habit's streak counts weeks that reached `t
 
 | Group | Paths |
 |-------|-------|
-| Models | `/settings/models`, `/settings/models/codex`, `/settings/models/embedding` (active embedding model and indexing progress), `/openrouter-key`, `/test`, catalog |
-| Voice | `/settings/voice` |
+| Models | `/settings/models` (GET, PUT with per-slot `assignments` and `fallbacks`), `/providers/{provider}/key` (PUT, DELETE), `/catalog?slot=&provider=&search=&capabilities=&sort=`, `/voices?provider=&model=`, `/test?slot=`, `/speech/preview`, `/health`, `/health/{provider}`, `/codex`, `/codex/sign-in`, `/embedding` (active embedding model and indexing progress), `/openrouter-key` and `/openrouter/catalog` (version 1 aliases). See [model-providers.md](model-providers.md) |
+| Voice | `/settings/voice` (also `engine`, `engines` with readiness, `backchannels`, `speculation`) |
 | Devices | `/settings/devices` |
 | Persona | `/persona` (see `PersonaEndpoints`) |
 | Profiles | `/profiles` |
@@ -210,7 +210,11 @@ The chat list includes the account, bridge session state, previews from saved re
 
 ## Voice (user)
 
-`POST /voice/session` — LiveKit token + session metadata.
+`POST /voice/session` — LiveKit token + session metadata, including the `engine` that runs (after any fallback).
+
+`GET /voice/metrics` — measured voice latency for the owner: p50/p95 per metric against the targets, and the recent turns. See [voice-engines.md](voice-engines.md).
+
+`POST /speech/synthesize` (`text` or `messageId`, returns MP3) and `POST /speech/transcribe` (multipart `file`, up to 25 MB, optional `language`) use the owner's text-to-speech and speech-to-text models.
 
 Internal routes under `/voice/internal/{conversationId}/...` are for the voice runtime (secret-protected).
 

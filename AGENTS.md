@@ -23,6 +23,8 @@ Full index: **[docs/README.md](docs/README.md)**.
 | Reminders, tasks, watches, dreams | [docs/backend/temporal.md](docs/backend/temporal.md), [docs/backend/memory-knowledge-learning.md](docs/backend/memory-knowledge-learning.md) |
 | MCP / integrations / channels | [docs/backend/integrations-and-mcp.md](docs/backend/integrations-and-mcp.md) |
 | Assistant profiles | [docs/backend/assistant-profiles.md](docs/backend/assistant-profiles.md) |
+| Model providers per purpose (AI Gateway, OpenRouter, ElevenLabs, Codex) | [docs/backend/model-providers.md](docs/backend/model-providers.md) |
+| Voice engines, latency and the voice benchmark | [docs/backend/voice-engines.md](docs/backend/voice-engines.md) |
 | Flutter UI | [docs/mobile/client-architecture.md](docs/mobile/client-architecture.md) |
 | UI design, motion, components, mockups | [docs/design/playbook.md](docs/design/playbook.md) |
 | Run locally / test | [docs/operations/local-development.md](docs/operations/local-development.md), [docs/operations/testing.md](docs/operations/testing.md) |

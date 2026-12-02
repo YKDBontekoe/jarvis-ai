@@ -183,6 +183,11 @@ internal static class LocalDevelopment
                 host.WithEnvironment("Codex__ExecutablePath", fakeCodex)
                     .WithEnvironment("Codex__EnableWebSearch", "false")
                     .WithEnvironment(JarvisMcpServers.Verification(Path.Combine(fixtures, "fake_mcp.mjs")));
+            // Model provider fakes (fake_ai_gateway.mjs, fake_openrouter.mjs) when the developer points at them.
+            foreach (var key in new[] { "AiGateway__BaseUrl", "OpenRouter__BaseUrl", "ElevenLabs__BaseUrl" })
+                if (builder.Configuration[key.Replace("__", ":", StringComparison.Ordinal)] is { Length: > 0 } url)
+                    foreach (var host in new IResourceBuilder<ProjectResource>[] { api, worker })
+                        host.WithEnvironment(key, url);
         }
     }
 

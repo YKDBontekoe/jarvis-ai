@@ -96,6 +96,7 @@ api.MapProjectEndpoints();
 api.MapExpenseEndpoints(app.Logger);
 api.MapHabitEndpoints(app.Logger);
 api.MapModelSettingsEndpoints(app.Logger);
+api.MapSpeechEndpoints(app.Logger);
 api.MapSkillEndpoints(app.Logger);
 api.MapPersonaEndpoints();
 api.MapProfileEndpoints();

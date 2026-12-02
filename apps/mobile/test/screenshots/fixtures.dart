@@ -1711,6 +1711,25 @@ Map<String, Object?> museum() => {
 
 Map<String, Object?> fixtureRoutes({bool withApproval = true}) => {
   'GET /api/v1/game': gameBoard(),
+  'GET /api/v1/settings/models': modelSettings(),
+  'GET /api/v1/settings/models/codex': {
+    'installedVersion': '0.167.0',
+    'pinnedVersion': '0.167.0',
+    'matchesPinnedVersion': true,
+    'usingManagedInstall': true,
+    'error': null,
+    'models': const <Object>[],
+  },
+  'GET /api/v1/settings/models/catalog': speechCatalog(),
+  'GET /api/v1/settings/models/voices': [
+    {
+      'id': 'hpp4J3VqNfWAUOO0d1Us',
+      'name': 'Bella',
+      'description': 'Warm, professional',
+    },
+  ],
+  'GET /api/v1/settings/voice': voiceSettings(),
+  'GET /api/v1/voice/metrics': voiceMetrics(),
   'GET /api/v1/discover/collision': collision(),
   'GET /api/v1/duels': duels(),
   'GET /api/v1/discover/museum': museum(),
@@ -3050,4 +3069,159 @@ const _homeLayout = {
   'changedBy': 'app',
   'canUndo': false,
   'stored': true,
+};
+
+Map<String, Object?> modelSettings() {
+  Map<String, Object?> provider(
+    String id,
+    String name,
+    List<String> slots, {
+    bool needsKey = true,
+    bool configured = false,
+    bool preferred = false,
+    String health = 'unknown',
+    double? latency,
+  }) => {
+    'id': id,
+    'name': name,
+    'needsKey': needsKey,
+    'keyConfigured': configured,
+    'preferred': preferred,
+    'slots': slots,
+    'health': {
+      'provider': id,
+      'status': health,
+      'latencyMs': latency,
+      'recentFailures': 0,
+    },
+  };
+  return {
+    'provider': 'vercel',
+    'chatModel': 'deepseek/deepseek-v4.1-flash',
+    'openRouterKeyConfigured': false,
+    'providers': ['codex', 'openrouter', 'vercel'],
+    'version': 2,
+    'assignments': {
+      'primary': {
+        'provider': 'vercel',
+        'model': 'deepseek/deepseek-v4.1-flash',
+        'reasoningEffort': 'low',
+      },
+      'stt': {'provider': 'vercel', 'model': 'elevenlabs/scribe-v2-realtime'},
+      'tts': {
+        'provider': 'vercel',
+        'model': 'elevenlabs/eleven-flash-v2.5',
+        'voice': 'hpp4J3VqNfWAUOO0d1Us',
+      },
+    },
+    'fallbacks': {
+      'primary': [
+        {'provider': 'codex', 'model': 'gpt-6.1-terra'},
+      ],
+    },
+    'providerStatuses': [
+      provider(
+        'vercel',
+        'Vercel AI Gateway',
+        ['primary', 'fast', 'voice', 'embedding', 'stt', 'tts', 'realtime'],
+        configured: true,
+        preferred: true,
+        health: 'healthy',
+        latency: 118,
+      ),
+      provider('openrouter', 'OpenRouter', [
+        'primary',
+        'fast',
+        'voice',
+        'embedding',
+        'stt',
+        'tts',
+      ]),
+      provider('elevenlabs', 'ElevenLabs', ['stt', 'tts']),
+      provider('codex', 'Codex (ChatGPT account)', [
+        'primary',
+        'fast',
+        'voice',
+        'realtime',
+      ], needsKey: false),
+    ],
+  };
+}
+
+Map<String, Object?> speechCatalog() => {
+  'slot': 'tts',
+  'total': 4,
+  'errors': const <Object>[],
+  'models': [
+    for (final (id, name, price, streaming) in [
+      ('elevenlabs/eleven-flash-v2.5', 'Eleven Flash v2.5', 40, true),
+      ('elevenlabs/eleven-v4-turbo', 'Eleven v4 Turbo', 40, true),
+      ('microsoft/mai-voice-2.1-flash', 'MAI Voice 2.1 Flash', 15, false),
+      ('openai/tts-1', 'TTS-1', 15, false),
+    ])
+      {
+        'provider': 'vercel',
+        'id': id,
+        'name': name,
+        'slots': ['tts'],
+        'capabilities': {'streaming': streaming},
+        'pricing': [
+          {'kind': 'characters', 'unit': '1M characters', 'usd': price},
+        ],
+        'available': true,
+      },
+  ],
+};
+
+Map<String, Object?> voiceSettings() => {
+  'handsFree': true,
+  'captions': true,
+  'voice': 'cove',
+  'defaultVoice': 'cove',
+  'voices': [
+    {'id': 'cove', 'name': 'Cove', 'isDefault': true},
+    {'id': 'juniper', 'name': 'Juniper', 'isDefault': false},
+  ],
+  'engine': 'cascade',
+  'backchannels': true,
+  'speculation': true,
+  'engines': [
+    {
+      'id': 'cascade',
+      'name': 'Streaming pipeline',
+      'description':
+          'Live speech-to-text, the voice model and streaming text-to-speech.',
+      'ready': true,
+      'model': 'elevenlabs/scribe-v2-realtime → deepseek/deepseek-v4.1-flash → elevenlabs/eleven-flash-v2.5',
+    },
+    {
+      'id': 'native-realtime',
+      'name': 'Native realtime',
+      'description': 'One speech-to-speech model.',
+      'ready': false,
+      'reason': 'Choose a realtime model from Vercel AI Gateway first.',
+    },
+    {
+      'id': 'codex-realtime',
+      'name': 'Codex realtime',
+      'description': 'Speech-to-speech on the host’s ChatGPT account.',
+      'ready': true,
+    },
+  ],
+};
+
+Map<String, Object?> voiceMetrics() => {
+  'turns': 40,
+  'metrics': [
+    {'metric': 'perceived', 'count': 40, 'p50': 131, 'p95': 140, 'target': 150},
+    {
+      'metric': 'speculative_response',
+      'count': 28,
+      'p50': 372,
+      'p95': 520,
+      'target': 300,
+    },
+    {'metric': 'response', 'count': 12, 'p50': 655, 'p95': 900, 'target': 800},
+    {'metric': 'interruption', 'count': 9, 'p50': 41, 'p95': 44, 'target': 80},
+  ],
 };
