@@ -48,9 +48,24 @@ public static class DependencyInjection
                 configure: telemetry => telemetry.EnableSensitiveData = false)
             .Build());
         services.AddSingleton<OpenAiCompatibleClientFactory>();
-        services.AddHttpClient<OpenRouterCatalog>(client => client.Timeout = TimeSpan.FromSeconds(20));
-        services.AddTransient<Jarvis.Application.Usage.IModelPriceLookup>(provider =>
-            provider.GetRequiredService<OpenRouterCatalog>());
+        services.AddSingleton<ModelProviderEndpoints>();
+        services.AddSingleton<ProviderHealthMonitor>();
+        services.AddSingleton<ProviderHealthChecker>();
+        services.AddScoped<ModelProviderKeys>();
+        services.AddHttpClient(ModelProviders.Catalog.CatalogHttp.Name, client => client.Timeout = TimeSpan.FromSeconds(20));
+        services.AddSingleton<ModelProviders.Catalog.IModelCatalogSource>(provider =>
+            new ModelProviders.Catalog.VercelGatewayCatalogSource(ModelProviders.Catalog.CatalogHttp.Create(provider),
+                provider.GetRequiredService<ModelProviderEndpoints>()));
+        services.AddSingleton<ModelProviders.Catalog.IModelCatalogSource>(provider =>
+            new ModelProviders.Catalog.OpenRouterCatalogSource(ModelProviders.Catalog.CatalogHttp.Create(provider),
+                provider.GetRequiredService<ModelProviderEndpoints>()));
+        services.AddSingleton<ModelProviders.Catalog.IModelCatalogSource>(provider =>
+            new ModelProviders.Catalog.ElevenLabsCatalogSource(ModelProviders.Catalog.CatalogHttp.Create(provider),
+                provider.GetRequiredService<ModelProviderEndpoints>()));
+        services.AddSingleton<ModelProviders.Catalog.ModelCatalogService>();
+        Speech.SpeechServiceCollectionExtensions.AddJarvisSpeech(services);
+        services.AddSingleton<Jarvis.Application.Usage.IModelPriceLookup>(provider =>
+            provider.GetRequiredService<ModelProviders.Catalog.ModelCatalogService>());
         services.AddScoped<IChatClientResolver, ChatClientResolver>();
         services.AddScoped<IConversationMemoryExtractor, ConversationMemoryExtractor>();
         services.AddSingleton<IRollingSummaryCache, RollingSummaryCache>();

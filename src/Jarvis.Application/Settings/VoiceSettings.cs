@@ -1,8 +1,37 @@
 namespace Jarvis.Application.Settings;
 
-public sealed record VoiceSettings(bool HandsFree = true, bool Captions = true, string? Voice = null)
+/// <param name="Voice">The Codex realtime voice. Other engines use the voice on their model slot.</param>
+/// <param name="Engine">Which <see cref="VoiceEngines"/> value runs voice mode.</param>
+/// <param name="Backchannels">Short spoken acknowledgments during long user turns (cascade engine).</param>
+/// <param name="Speculation">Start answering before the user has finished speaking (cascade engine).</param>
+public sealed record VoiceSettings(bool HandsFree = true, bool Captions = true, string? Voice = null,
+    string? Engine = null, bool Backchannels = true, bool Speculation = true)
 {
     public static VoiceSettings Default { get; } = new();
+
+    /// <summary>The engine to run; stored documents from before engine selection run Codex realtime.</summary>
+    public string EffectiveEngine => VoiceEngines.Normalize(Engine) ?? VoiceEngines.CodexRealtime;
+}
+
+/// <summary>Interchangeable voice-mode engines.</summary>
+public static class VoiceEngines
+{
+    /// <summary>Codex CLI realtime speech-to-speech on the host's ChatGPT account.</summary>
+    public const string CodexRealtime = "codex-realtime";
+
+    /// <summary>A native speech-to-speech model from the realtime slot (for example through Vercel AI Gateway).</summary>
+    public const string NativeRealtime = "native-realtime";
+
+    /// <summary>Streaming speech-to-text, the voice language model and streaming text-to-speech.</summary>
+    public const string Cascade = "cascade";
+
+    public static IReadOnlyList<string> All { get; } = [CodexRealtime, NativeRealtime, Cascade];
+
+    public static string? Normalize(string? engine)
+    {
+        var value = engine?.Trim().ToLowerInvariant();
+        return value is not null && All.Contains(value) ? value : null;
+    }
 }
 
 /// <summary>

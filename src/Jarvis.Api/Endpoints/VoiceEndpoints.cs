@@ -1,7 +1,10 @@
 using System.Text.Json;
 using Jarvis.Agents;
 using Jarvis.Api.Errors;
+using Jarvis.Agents.ModelProviders;
 using Jarvis.Api.Realtime;
+using Jarvis.Api.Realtime.Engines;
+using Jarvis.Application.Models;
 using Jarvis.Application.Conversations;
 using Jarvis.Application.Security;
 using Jarvis.Application.Settings;
@@ -18,7 +21,7 @@ internal static class VoiceEndpoints
         api.MapPost("/voice/session", async (VoiceSessionRequest request, IConversationStore conversations,
             IJarvisTaskRepository tasks, ICurrentUser currentUser, IConfiguration configuration,
             IOwnerSettingsStore settings, VoiceRuntime voiceRuntime, CodexInstallation codex,
-            CancellationToken ct) =>
+            ModelProviderKeys keys, CancellationToken ct) =>
         {
             if (await conversations.GetAsync(request.ConversationId, currentUser.OwnerId, ct) is null)
                 return Results.NotFound();
@@ -36,10 +39,11 @@ internal static class VoiceEndpoints
                 return ApiProblemResults.DependencyUnavailable("LiveKit is not configured.");
 
             var room = $"jarvis-{request.ConversationId:N}-{Guid.CreateVersion7():N}";
-            var voice = await ResolveVoiceAsync(settings, codex, currentUser.OwnerId, ct);
+            var voice = await ResolveVoiceAsync(settings, codex, keys, currentUser.OwnerId, ct);
+            string engine;
             try
             {
-                await voiceRuntime.StartSessionAsync(room, request.ConversationId, currentUser.OwnerId,
+                engine = await voiceRuntime.StartSessionAsync(room, request.ConversationId, currentUser.OwnerId,
                     voice.Voice, ct);
             }
             catch (Exception exception) when (!ct.IsCancellationRequested)
@@ -53,18 +57,27 @@ internal static class VoiceEndpoints
             var identity = Guid.CreateVersion7().ToString("N");
             var expiresAt = DateTimeOffset.UtcNow.AddMinutes(10);
             var token = LiveKitAccess.CreateRoomToken(apiKey, apiSecret, room, identity, expiresAt);
+            var models = await settings.GetAsync<ModelSettings>(currentUser.OwnerId, SettingsSections.Models, ct)
+                         ?? ModelSettings.Default;
             return Results.Ok(new VoiceSessionDto(serverUrl!, room, identity, token, expiresAt, voice.HandsFree,
-                voice.Captions, voice.Voice));
+                voice.Captions, VoiceEngineFactory.VoiceFor(engine, models, voice.Voice), engine));
         }).WithName("CreateVoiceSession");
 
         api.MapGet("/settings/voice", async (IOwnerSettingsStore settings, ICurrentUser currentUser,
-                CodexInstallation codex, CancellationToken ct) =>
-                Results.Ok(await ToDtoAsync(settings, codex, currentUser.OwnerId, ct)))
+                CodexInstallation codex, ModelProviderKeys keys, CancellationToken ct) =>
+                Results.Ok(await ToDtoAsync(settings, codex, keys, currentUser.OwnerId, ct)))
             .WithName("GetVoiceSettings");
 
+        api.MapGet("/voice/metrics", (VoiceMetricsStore metrics, ICurrentUser currentUser) =>
+                Results.Ok(metrics.Summary(currentUser.OwnerId)))
+            .WithName("GetVoiceMetrics");
+
         api.MapPut("/settings/voice", async (VoiceSettings request, IOwnerSettingsStore settings,
-            ICurrentUser currentUser, CodexInstallation codex, CancellationToken ct) =>
+            ICurrentUser currentUser, CodexInstallation codex, ModelProviderKeys keys, CancellationToken ct) =>
         {
+            var engine = request.Engine is null ? null : VoiceEngines.Normalize(request.Engine);
+            if (request.Engine is not null && engine is null)
+                return EndpointHelpers.Invalid("engine", "Choose codex-realtime, native-realtime or cascade.");
             var current = await settings.GetAsync<VoiceSettings>(currentUser.OwnerId, SettingsSections.Voice, ct)
                           ?? VoiceSettings.Default;
             var status = await codex.GetStatusAsync(ct);
@@ -74,9 +87,18 @@ internal static class VoiceEndpoints
                 return EndpointHelpers.Invalid("voice", "The installed Codex CLI does not support that voice.");
             var selected = VoiceSelection.Resolve(requested, status.Voices.Voices.Select(voice => voice.Id),
                 status.Voices.DefaultVoice);
+            engine ??= current.EffectiveEngine;
+            if (engine != VoiceEngines.CodexRealtime)
+            {
+                var models = await settings.GetAsync<ModelSettings>(currentUser.OwnerId, SettingsSections.Models, ct)
+                             ?? ModelSettings.Default;
+                if (await VoiceEngineReadiness.ReasonAsync(engine, models, keys, currentUser.OwnerId, ct) is { } missing)
+                    return EndpointHelpers.Invalid("engine", missing);
+            }
             await settings.SaveAsync(currentUser.OwnerId, SettingsSections.Voice,
-                new VoiceSettings(request.HandsFree, request.Captions, selected), ct);
-            return Results.Ok(await ToDtoAsync(settings, codex, currentUser.OwnerId, ct));
+                new VoiceSettings(request.HandsFree, request.Captions, selected, engine, request.Backchannels,
+                    request.Speculation), ct);
+            return Results.Ok(await ToDtoAsync(settings, codex, keys, currentUser.OwnerId, ct));
         }).WithName("SaveVoiceSettings");
 
         api.MapPost("/voice/internal/{conversationId:guid}/caption", async (Guid conversationId,
@@ -108,8 +130,8 @@ internal static class VoiceEndpoints
 
         api.MapPost("/voice/internal/{conversationId:guid}/tools/{toolName}", async (Guid conversationId,
             string toolName, VoiceToolCallRequest request, HttpRequest httpRequest, IConfiguration configuration,
-            IConversationStore conversations, IJarvisTaskRepository tasks, VoiceBackendSession voice,
-            IVoiceCompanionService companion, IHubContext<JarvisEventsHub> hub, CancellationToken ct) =>
+            IConversationStore conversations, IJarvisTaskRepository tasks, VoiceToolInvoker invoker,
+            CancellationToken ct) =>
         {
             if (!VoiceWorkerAuthorized(httpRequest, configuration)) return Results.Unauthorized();
             if (string.IsNullOrWhiteSpace(toolName) || toolName.Length > 200)
@@ -120,9 +142,7 @@ internal static class VoiceEndpoints
             var arguments = request.Arguments is { ValueKind: JsonValueKind.Object } json
                 ? json.GetRawText()
                 : "{}";
-            var result = await voice.InvokeAsync(request.OwnerId, conversationId, toolName, arguments, ct);
-            if (!result.IsError && !result.ApprovalRequired)
-                await PublishCompanionCardAsync(companion, hub, request.OwnerId, conversationId, toolName, arguments, ct);
+            var result = await invoker.InvokeAsync(request.OwnerId, conversationId, toolName, arguments, ct);
             return Results.Ok(new VoiceToolCallResultDto(result.Result, result.IsError, result.ApprovalRequired));
         }).WithName("InvokeVoiceBackendTool").AllowAnonymous();
 
@@ -195,36 +215,41 @@ internal static class VoiceEndpoints
     }
 
     private static Task<VoiceSettingsDto> ResolveVoiceAsync(IOwnerSettingsStore settings, CodexInstallation codex,
-        Guid ownerId, CancellationToken cancellationToken) =>
-        ToDtoAsync(settings, codex, ownerId, cancellationToken);
+        ModelProviderKeys keys, Guid ownerId, CancellationToken cancellationToken) =>
+        ToDtoAsync(settings, codex, keys, ownerId, cancellationToken);
 
     private static async Task<VoiceSettingsDto> ToDtoAsync(IOwnerSettingsStore settings, CodexInstallation codex,
-        Guid ownerId, CancellationToken cancellationToken)
+        ModelProviderKeys keys, Guid ownerId, CancellationToken cancellationToken)
     {
         var stored = await settings.GetAsync<VoiceSettings>(ownerId, SettingsSections.Voice, cancellationToken)
                      ?? VoiceSettings.Default;
+        var models = await settings.GetAsync<ModelSettings>(ownerId, SettingsSections.Models, cancellationToken)
+                     ?? ModelSettings.Default;
         var status = await codex.GetStatusAsync(cancellationToken);
         var selected = VoiceSelection.Resolve(stored.Voice, status.Voices.Voices.Select(voice => voice.Id),
             status.Voices.DefaultVoice);
+        var engines = new List<VoiceEngineOptionDto>();
+        foreach (var (id, name, description, slot) in new[]
+                 {
+                     (VoiceEngines.CodexRealtime, "Codex realtime", "Speech-to-speech on the host's ChatGPT account.",
+                         (string?)null),
+                     (VoiceEngines.NativeRealtime, "Native realtime",
+                         "One speech-to-speech model, such as GPT Realtime or ElevenLabs Realtime.", ModelSlots.Realtime),
+                     (VoiceEngines.Cascade, "Streaming pipeline",
+                         "Live speech-to-text, the voice model and streaming text-to-speech; answers start before you finish.",
+                         ModelSlots.TextToSpeech)
+                 })
+        {
+            var assignment = slot is null ? null : models.Assignment(slot);
+            var missing = await VoiceEngineReadiness.ReasonAsync(id, models, keys, ownerId, cancellationToken);
+            engines.Add(new VoiceEngineOptionDto(id, name, description, missing is null, missing,
+                id == VoiceEngines.Cascade
+                    ? $"{models.Assignment(ModelSlots.SpeechToText)?.Model} → {models.Effective(ModelSlots.Voice)?.Model ?? "default"} → {assignment?.Model}"
+                    : assignment?.Model,
+                slot is null ? selected : assignment?.Voice));
+        }
         return new VoiceSettingsDto(stored.HandsFree, stored.Captions, selected, status.Voices.DefaultVoice,
             status.Voices.Voices.Select(voice => new CodexVoiceDto(voice.Id, voice.Name, voice.IsDefault)).ToArray(),
-            status.VoiceError);
-    }
-
-    private static async Task PublishCompanionCardAsync(IVoiceCompanionService companion,
-        IHubContext<JarvisEventsHub> hub, Guid ownerId, Guid conversationId, string toolName, string arguments,
-        CancellationToken ct)
-    {
-        try
-        {
-            if (await companion.CardForToolAsync(ownerId, conversationId, toolName, arguments, ct) is { } card)
-                await hub.Clients.Group(JarvisEventsHub.GroupName(conversationId))
-                    .SendAsync("voice.card", new { conversationId, card }, ct);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            // The spoken answer already went out; a missing card only means the owner has to ask again.
-            _ = exception;
-        }
+            status.VoiceError, stored.EffectiveEngine, engines, stored.Backchannels, stored.Speculation);
     }
 }

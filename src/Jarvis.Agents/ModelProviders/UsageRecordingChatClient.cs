@@ -98,12 +98,12 @@ internal sealed class UsageRecordingChatClient(
             if (purpose == UsagePurposes.Chat)
                 turn?.ModelCallFinished(tokens.InputTokens, tokens.CachedInputTokens, tokens.OutputTokens);
             decimal? cost = null;
-            if (outcome == UsageOutcomes.Completed && provider == UsageProviders.OpenRouter &&
+            if (outcome == UsageOutcomes.Completed && UsageProviders.IsPriced(provider) &&
                 !string.IsNullOrWhiteSpace(model))
             {
                 try
                 {
-                    var price = await prices.GetOpenRouterPriceAsync(model, CancellationToken.None);
+                    var price = await prices.GetPriceAsync(provider, model, CancellationToken.None);
                     if (UsageCost.Split(tokens.InputTokens, tokens.OutputTokens, price) is { } split)
                     {
                         cost = split.Total;
@@ -112,7 +112,7 @@ internal sealed class UsageRecordingChatClient(
                 }
                 catch (Exception exception)
                 {
-                    logger.LogDebug(exception, "OpenRouter price lookup failed for {Model}.", model);
+                    logger.LogDebug(exception, "Price lookup failed for {Model}.", model);
                 }
             }
             await recorder.RecordAsync(new ModelUsageDraft(
@@ -178,12 +178,12 @@ internal sealed class UsageRecordingEmbeddingGenerator(
         {
             var usage = ModelUsageReader.Read(generated?.Usage);
             decimal? cost = null;
-            if (outcome == UsageOutcomes.Completed && provider == UsageProviders.OpenRouter)
+            if (outcome == UsageOutcomes.Completed && UsageProviders.IsPriced(provider))
             {
                 try
                 {
                     if (UsageCost.Split(usage.InputTokens, usage.OutputTokens,
-                            await prices.GetOpenRouterPriceAsync(model, CancellationToken.None)) is { } split)
+                            await prices.GetPriceAsync(provider, model, CancellationToken.None)) is { } split)
                     {
                         cost = split.Total;
                         GenAiTelemetry.TagCost(activity, new TokenCost(split.Input, split.Output, split.Total));
@@ -191,7 +191,7 @@ internal sealed class UsageRecordingEmbeddingGenerator(
                 }
                 catch (Exception exception)
                 {
-                    logger.LogDebug(exception, "OpenRouter embedding price lookup failed for {Model}.", model);
+                    logger.LogDebug(exception, "Embedding price lookup failed for {Model}.", model);
                 }
             }
             try

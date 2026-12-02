@@ -168,15 +168,17 @@ public sealed class ModelProviderTests
             ]}
             """);
 
-        var models = OpenRouterCatalog.Parse(document.RootElement);
+        var models = Jarvis.Agents.ModelProviders.Catalog.OpenRouterCatalogSource.Parse(document.RootElement, "text")
+            .OrderBy(model => model.Name).ToArray();
 
         Assert.Equal(["a/basic", "z/model"], models.Select(model => model.Id));
         var zed = models[1];
-        Assert.Equal(3m, zed.PromptPricePerMillion);
-        Assert.Equal(15m, zed.CompletionPricePerMillion);
-        Assert.True(zed.SupportsTools);
-        Assert.True(zed.SupportsImages);
-        Assert.False(models[0].SupportsTools);
+        Assert.Equal(3m, zed.Price(Jarvis.Application.Models.CatalogPriceKinds.Input));
+        Assert.Equal(15m, zed.Price(Jarvis.Application.Models.CatalogPriceKinds.Output));
+        Assert.True(zed.Capabilities.Tools);
+        Assert.True(zed.Capabilities.Vision);
+        Assert.False(models[0].Capabilities.Tools);
+        Assert.Contains(Jarvis.Application.Models.ModelSlots.Primary, zed.Slots);
     }
 
     [Fact]

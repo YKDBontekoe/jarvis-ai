@@ -65,14 +65,7 @@ public static class ProfileScope
     public static ModelSettings OverlayModels(ModelSettings owner, AssistantProfileSnapshot? snapshot)
     {
         if (snapshot is null) return owner;
-        return owner with
-        {
-            ChatModel = string.IsNullOrWhiteSpace(snapshot.ChatModel) ? owner.ChatModel : snapshot.ChatModel,
-            FastModel = string.IsNullOrWhiteSpace(snapshot.FastModel) ? owner.FastModel : snapshot.FastModel,
-            ReasoningEffort = string.IsNullOrWhiteSpace(snapshot.ReasoningEffort)
-                ? owner.ReasoningEffort
-                : snapshot.ReasoningEffort
-        };
+        return owner.WithModelOverrides(snapshot.ChatModel, snapshot.FastModel, snapshot.ReasoningEffort);
     }
 
     public static string? ResolveModelClass(AssistantProfileSnapshot? snapshot) => snapshot?.ModelClass;
