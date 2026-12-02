@@ -65,6 +65,7 @@ public sealed class CascadeVoiceEngine : VoiceEngineBase
     private double? _holdStartedAt;
     private double _audioEndsAt;
     private bool _awaitingBatchFinal;
+    private bool _considering;
     private int _epoch;
     private Turn? _speculative;
     private Turn? _active;
@@ -205,6 +206,11 @@ public sealed class CascadeVoiceEngine : VoiceEngineBase
                 _holdStartedAt = detectedAt;
                 Emit(new VoiceEngineEvent.PlaybackHold(detectedAt));
             }
+            if (_considering)
+            {
+                _considering = false;
+                Emit(new VoiceEngineEvent.Considering(false, now));
+            }
             if (UserText().Length > 0 && _active is null)
             {
                 // The user resumed after a pause: that pause was mid-turn, and any speculation is stale.
@@ -254,6 +260,12 @@ public sealed class CascadeVoiceEngine : VoiceEngineBase
         }
 
         if (text.Length == 0) return;
+        if (!_considering && !_vad.IsSpeaking && TurnDetector.Assess(text) == Completeness.Complete &&
+            !AssistantAudible(now))
+        {
+            _considering = true;
+            Emit(new VoiceEngineEvent.Considering(true, now));
+        }
         if (_options.Speculation && _speculative is null && _active is not { Confirmed: false } &&
             TurnDetector.MaySpeculate(text, silence))
             _speculative = StartTurn(text, speculative: true);
@@ -323,6 +335,7 @@ public sealed class CascadeVoiceEngine : VoiceEngineBase
 
     private void ResetUserTurn()
     {
+        _considering = false;
         _finals.Clear();
         _partial = "";
         _userTurnStartedAt = null;
@@ -550,7 +563,7 @@ public sealed class CascadeVoiceEngine : VoiceEngineBase
         turn.LlmDone = true;
         if (done.Error is not null)
         {
-            _logger.LogWarning(done.Error, "The voice model failed to answer.");
+            _logger.LogWarning(done.Error, "The voice reply failed (language model or speech synthesis).");
             if (turn.Confirmed)
             {
                 Emit(new VoiceEngineEvent.Failed("I could not answer that just now.", false));

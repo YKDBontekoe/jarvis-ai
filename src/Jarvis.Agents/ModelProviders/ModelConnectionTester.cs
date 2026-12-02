@@ -22,7 +22,8 @@ public static class ModelConnectionTester
             string? modelId = null;
             await foreach (var update in client.GetStreamingResponseAsync(
                                [new ChatMessage(ChatRole.User, "Reply with the single word OK.")],
-                               new ChatOptions { MaxOutputTokens = 16 }, timeout.Token))
+                               // Reasoning models spend output tokens thinking first; a tiny cap would leave no visible reply.
+                               new ChatOptions { MaxOutputTokens = 1024 }, timeout.Token))
             {
                 if (firstByte is null && !string.IsNullOrEmpty(update.Text))
                     firstByte = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;

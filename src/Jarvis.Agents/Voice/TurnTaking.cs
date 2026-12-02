@@ -102,6 +102,9 @@ public sealed partial class TurnDetector
     /// <summary>Silence after which a speculative answer may start (well before the turn is committed).</summary>
     public const double SpeculateAfterMs = 140;
 
+    /// <summary>A transcript that already ends a sentence may be speculated on as soon as the voice stops.</summary>
+    public const double SpeculateCompleteAfterMs = 60;
+
     private readonly List<double> _midTurnPauses = [];
 
     private static readonly HashSet<string> TrailingWords = new(StringComparer.OrdinalIgnoreCase)
@@ -151,9 +154,16 @@ public sealed partial class TurnDetector
         text.Trim().Length > 0 && silenceMs >= RequiredSilenceMs(text);
 
     /// <summary>Speculation needs a short pause and a transcript that already reads as a request.</summary>
-    public static bool MaySpeculate(string text, double silenceMs) =>
-        silenceMs >= SpeculateAfterMs && Assess(text) != Completeness.Incomplete &&
-        WordPattern().Matches(text).Count >= 2;
+    public static bool MaySpeculate(string text, double silenceMs)
+    {
+        if (WordPattern().Matches(text).Count < 2) return false;
+        return Assess(text) switch
+        {
+            Completeness.Complete => silenceMs >= SpeculateCompleteAfterMs,
+            Completeness.Unknown => silenceMs >= SpeculateAfterMs,
+            _ => false
+        };
+    }
 
     /// <summary>A pause the speaker resumed after: learn from it so their natural rhythm is not cut off.</summary>
     public void RecordMidTurnPause(double pauseMs)
@@ -172,14 +182,26 @@ public sealed partial class TurnDetector
         if (a.Length == 0 || b.Length == 0) return false;
         var left = a.Split(' ');
         var right = b.Split(' ');
-        // Allow small recognizer revisions (a word or two), never extra content at the end.
+        // Long requests may differ by a recognizer revision; short ones must match word for word, because one word
+        // ("call mum" / "call dad") can be the whole request.
         if (right.Length > left.Length + 1) return false;
-        var distance = WordDistance(left, right);
-        return distance <= Math.Max(1, right.Length / 8);
+        return WordDistance(left, right) <= right.Length / 8;
     }
 
+    private static readonly Dictionary<string, string> Contractions = new(StringComparer.Ordinal)
+    {
+        ["what's"] = "what is", ["it's"] = "it is", ["that's"] = "that is", ["there's"] = "there is",
+        ["i'm"] = "i am", ["you're"] = "you are", ["we're"] = "we are", ["they're"] = "they are",
+        ["don't"] = "do not", ["doesn't"] = "does not", ["can't"] = "can not", ["won't"] = "will not",
+        ["isn't"] = "is not", ["i'll"] = "i will", ["let's"] = "let us", ["i've"] = "i have", ["what're"] = "what are"
+    };
+
+    private static readonly HashSet<string> Fillers = new(StringComparer.Ordinal) { "um", "uh", "erm", "hmm", "uhm" };
+
     private static string Normalize(string text) =>
-        string.Join(' ', WordPattern().Matches(text.ToLowerInvariant()).Select(match => match.Value));
+        string.Join(' ', WordPattern().Matches(text.ToLowerInvariant().Replace('’', '\''))
+            .Select(match => Contractions.GetValueOrDefault(match.Value, match.Value))
+            .Where(word => !Fillers.Contains(word)));
 
     private static int WordDistance(string[] a, string[] b)
     {

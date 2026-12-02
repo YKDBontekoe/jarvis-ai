@@ -117,6 +117,7 @@ internal sealed class VoiceRoomSession(
     private double? _assistantResponseDoneAt;
     private double? _lastOutputFrameSeenAt;
     private double? _holdDetectedAt;
+    private double? _consideringAt;
     private VoiceTurnTimeline? _timeline;
 
     private IVoiceEngine Engine => _lease.Engine;
@@ -350,6 +351,14 @@ internal sealed class VoiceRoomSession(
                 _playback.ResumeForNewReply();
                 await SetPhaseAsync("thinking");
                 break;
+            case VoiceEngineEvent.Considering { Active: true } considering:
+                _consideringAt = now;
+                await SetPhaseAsync("thinking");
+                break;
+            case VoiceEngineEvent.Considering:
+                _consideringAt = null;
+                await SetPhaseAsync("listening");
+                break;
             case VoiceEngineEvent.TurnStarted turn:
                 _epoch = Math.Max(_epoch, turn.Epoch);
                 _audioOut?.DropBefore(turn.Epoch);
@@ -357,7 +366,8 @@ internal sealed class VoiceRoomSession(
                 _playback.AllowRealtimeOutput();
                 _timeline = turn.Timeline;
                 await SetPhaseAsync("thinking");
-                if (_timeline is not null) _timeline.FirstFeedbackAt ??= Now();
+                if (_timeline is not null) _timeline.FirstFeedbackAt ??= _consideringAt ?? Now();
+                _consideringAt = null;
                 break;
             case VoiceEngineEvent.AssistantTranscript { Final: false } delta:
                 _assistantTranscript = delta.Text;

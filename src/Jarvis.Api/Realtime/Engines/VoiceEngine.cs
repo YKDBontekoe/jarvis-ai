@@ -24,6 +24,12 @@ public abstract record VoiceEngineEvent
     /// <summary>Reply audio. Frames of an epoch older than the current one are never played.</summary>
     public sealed record AssistantAudio(short[] Pcm, int? Epoch) : VoiceEngineEvent;
 
+    /// <summary>
+    /// The user just went quiet after what reads as a finished request: show at once that Jarvis heard it.
+    /// <see cref="Active"/> false withdraws the cue when the user keeps talking.
+    /// </summary>
+    public sealed record Considering(bool Active, double At) : VoiceEngineEvent;
+
     /// <summary>The user's turn is over and Jarvis is answering: a new epoch begins.</summary>
     public sealed record TurnStarted(int Epoch, VoiceTurnTimeline? Timeline) : VoiceEngineEvent;
 

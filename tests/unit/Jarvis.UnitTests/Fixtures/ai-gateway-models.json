@@ -1,0 +1,338 @@
+{
+ "object": "list",
+ "data": [
+  {
+   "id": "openai/gpt-5-mini",
+   "released": 1754524800,
+   "name": "GPT-5 mini",
+   "description": "d",
+   "context_window": 400000,
+   "max_tokens": 128000,
+   "type": "language",
+   "tags": [
+    "file-input",
+    "implicit-caching",
+    "reasoning",
+    "tool-use",
+    "vision",
+    "web-search",
+    "structured-output",
+    "fast"
+   ],
+   "modalities": {
+    "input": [
+     "text",
+     "image",
+     "pdf"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "stop",
+    "tools",
+    "tool_choice",
+    "reasoning",
+    "include_reasoning",
+    "response_format",
+    "structured_outputs"
+   ],
+   "reasoning_options": [
+    {
+     "type": "effort",
+     "values": [
+      "minimal",
+      "low",
+      "medium",
+      "high"
+     ]
+    }
+   ],
+   "pricing": {
+    "input": "0.00000025",
+    "output": "0.000002",
+    "input_cache_read": "0.000000025"
+   }
+  },
+  {
+   "id": "deepseek/deepseek-v4.1-flash",
+   "released": 1788825600,
+   "name": "DeepSeek V4.1 Flash",
+   "description": "d",
+   "context_window": 1048576,
+   "max_tokens": 1048576,
+   "type": "language",
+   "tags": [
+    "reasoning",
+    "tool-use",
+    "implicit-caching",
+    "vision",
+    "structured-output",
+    "open-weights",
+    "file-input"
+   ],
+   "modalities": {
+    "input": [
+     "text",
+     "image",
+     "pdf"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "temperature",
+    "stop",
+    "tools",
+    "tool_choice",
+    "reasoning",
+    "include_reasoning",
+    "response_format",
+    "structured_outputs"
+   ],
+   "reasoning_options": [
+    {
+     "type": "toggle"
+    },
+    {
+     "type": "effort",
+     "values": [
+      "none",
+      "low",
+      "high",
+      "max"
+     ]
+    }
+   ],
+   "pricing": {
+    "input": "0.0000003",
+    "output": "0.0000012",
+    "input_cache_read": "0.000000006"
+   }
+  },
+  {
+   "id": "alibaba/qwen-3-14b",
+   "released": 1745798400,
+   "name": "Qwen3-14B",
+   "description": "d",
+   "context_window": 40960,
+   "max_tokens": 16384,
+   "type": "language",
+   "tags": [
+    "reasoning",
+    "tool-use",
+    "structured-output",
+    "open-weights"
+   ],
+   "modalities": {
+    "input": [
+     "text"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "temperature",
+    "stop",
+    "tools",
+    "tool_choice",
+    "reasoning",
+    "include_reasoning",
+    "response_format",
+    "structured_outputs"
+   ],
+   "reasoning_options": [
+    {
+     "type": "toggle"
+    }
+   ],
+   "pricing": {
+    "input": "0.00000012",
+    "output": "0.00000024"
+   }
+  },
+  {
+   "id": "openai/text-embedding-3-small",
+   "released": 1706140800,
+   "name": "text-embedding-3-small",
+   "description": "d",
+   "context_window": 0,
+   "max_tokens": 0,
+   "type": "embedding",
+   "modalities": {
+    "input": [
+     "text"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "input": "0.00000002"
+   }
+  },
+  {
+   "id": "elevenlabs/eleven-flash-v2.5",
+   "released": 1793059200,
+   "name": "Eleven Flash v2.5",
+   "description": "d",
+   "type": "speech",
+   "tags": [
+    "websocket-speech"
+   ],
+   "modalities": {
+    "input": [
+     "text"
+    ],
+    "output": [
+     "audio"
+    ]
+   },
+   "pricing": {
+    "input": "0.00004",
+    "speech_input_character_cost": "0.00004"
+   }
+  },
+  {
+   "id": "elevenlabs/music-v2",
+   "released": 1793059200,
+   "name": "Eleven Music v2",
+   "description": "d",
+   "type": "speech",
+   "tags": [
+    "music"
+   ],
+   "modalities": {
+    "input": [
+     "text"
+    ],
+    "output": [
+     "audio"
+    ]
+   },
+   "pricing": {}
+  },
+  {
+   "id": "elevenlabs/scribe-v2",
+   "released": 1793059200,
+   "name": "Scribe v2",
+   "description": "d",
+   "type": "transcription",
+   "modalities": {
+    "input": [
+     "audio"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "input": "0",
+    "transcription_duration_cost_per_second": "0.000061112"
+   }
+  },
+  {
+   "id": "elevenlabs/scribe-v2-realtime",
+   "released": 1793059200,
+   "name": "Scribe v2 Realtime",
+   "description": "d",
+   "type": "transcription",
+   "tags": [
+    "websocket-transcription"
+   ],
+   "modalities": {
+    "input": [
+     "audio"
+    ],
+    "output": [
+     "text"
+    ]
+   },
+   "pricing": {}
+  },
+  {
+   "id": "openai/gpt-realtime-2",
+   "released": 1778112000,
+   "name": "gpt-realtime-2",
+   "description": "d",
+   "context_window": 0,
+   "max_tokens": 0,
+   "type": "realtime",
+   "tags": [
+    "websocket-realtime"
+   ],
+   "modalities": {
+    "input": [
+     "text",
+     "audio"
+    ],
+    "output": [
+     "text",
+     "audio"
+    ]
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "temperature",
+    "stop",
+    "reasoning",
+    "include_reasoning"
+   ],
+   "reasoning_options": [
+    {
+     "type": "effort",
+     "values": [
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+     ]
+    }
+   ],
+   "pricing": {
+    "input": "0.000004",
+    "output": "0.000024",
+    "input_cache_read": "0.0000004",
+    "audio_input_token_cost": "0.000032",
+    "audio_output_token_cost": "0.000064"
+   }
+  },
+  {
+   "id": "openai/gpt-live-1",
+   "released": 1788998400,
+   "name": "GPT-Live 1",
+   "description": "d",
+   "context_window": 0,
+   "max_tokens": 0,
+   "type": "realtime",
+   "tags": [
+    "audio-input"
+   ],
+   "modalities": {
+    "input": [
+     "text",
+     "audio"
+    ],
+    "output": [
+     "text",
+     "audio"
+    ]
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "temperature",
+    "stop"
+   ],
+   "pricing": {
+    "realtime_session_duration_cost_per_second": "0.0008334"
+   }
+  }
+ ]
+}

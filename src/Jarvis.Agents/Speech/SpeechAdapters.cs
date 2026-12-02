@@ -309,10 +309,10 @@ public static class TextChunker
 
     /// <summary>
     /// Returns the next chunk to send to a streaming synthesizer, or null to keep waiting. The first chunk of a
-    /// reply flushes early, at a clause boundary after a few words, so audio starts as soon as possible; later
+    /// reply flushes at the first clause boundary ("Sure,"), so audio starts as soon as possible; later
     /// chunks wait for sentence ends so prosody stays natural.
     /// </summary>
-    public static string? TakeChunk(StringBuilder buffer, bool first, int firstWords = 6)
+    public static string? TakeChunk(StringBuilder buffer, bool first, int firstWords = 1)
     {
         var text = buffer.ToString();
         var end = FindBoundary(text, SentenceEnds, 1);

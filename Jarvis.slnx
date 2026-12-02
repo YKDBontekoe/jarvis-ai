@@ -21,6 +21,9 @@
     <Project Path="tests/integration/Jarvis.IntegrationTests/Jarvis.IntegrationTests.csproj" />
     <Project Path="tests/unit/Jarvis.UnitTests/Jarvis.UnitTests.csproj" />
   </Folder>
+  <Folder Name="/tests/bench/">
+    <Project Path="tests/bench/Jarvis.VoiceBench/Jarvis.VoiceBench.csproj" />
+  </Folder>
   <Folder Name="/tests/eval/">
     <Project Path="tests/eval/Jarvis.CompactionEval/Jarvis.CompactionEval.csproj" />
     <Project Path="tests/eval/Jarvis.DreamingEval/Jarvis.DreamingEval.csproj" />
