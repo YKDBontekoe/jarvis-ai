@@ -41,15 +41,28 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          pr_json="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --paginate)"
-          count="$(jq 'length' <<<"${pr_json}")"
-          if [[ "${count}" -lt 1 ]]; then
-            echo "No pull request is associated with ${GITHUB_SHA}; skipping automatic tagging." >&2
+          # GitHub can index the merge's PR association after this push workflow starts.
+          pr=""
+          for attempt in $(seq 1 12); do
+            pr_json="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls?per_page=100" --paginate --slurp)"
+            pr="$(jq -c --arg sha "${GITHUB_SHA}" '
+              [.[][] | select(
+                .merged_at != null and .base.ref == "main" and .merge_commit_sha == $sha
+              )] | .[0] // empty
+            ' <<<"${pr_json}")"
+            if [[ -n "${pr}" ]]; then break; fi
+            if [[ "${attempt}" -lt 12 ]]; then
+              echo "Waiting for GitHub to associate the merged PR (attempt ${attempt}/12)."
+              sleep 5
+            fi
+          done
+          if [[ -z "${pr}" ]]; then
+            echo "::warning::No merged main PR is associated with ${GITHUB_SHA} after 12 attempts; skipping automatic tagging. Re-run this job if this commit came from a PR."
             echo "found=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          pr_number="$(jq -r '.[0].number' <<<"${pr_json}")"
-          body="$(jq -r '.[0].body // ""' <<<"${pr_json}")"
+          pr_number="$(jq -r '.number' <<<"${pr}")"
+          body="$(jq -r '.body // ""' <<<"${pr}")"
           printf '%s' "${body}" > pr-body.md
           echo "found=true" >> "${GITHUB_OUTPUT}"
           echo "number=${pr_number}" >> "${GITHUB_OUTPUT}"
